@@ -1,7 +1,7 @@
 package cz.cnc.tnclink.proto
 
 import cz.cnc.tnclink.net.Dir
-import cz.cnc.tnclink.net.TcpLink
+import cz.cnc.tnclink.net.ByteLink
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
@@ -40,7 +40,7 @@ data class TextTransferOptions(
  *
  * Řídicí znaky DC1/DC3 se interpretují jako XON/XOFF.
  */
-class TextTransfer(private val link: TcpLink) {
+class TextTransfer(private val link: ByteLink) {
 
     @Volatile
     var cancelled = false

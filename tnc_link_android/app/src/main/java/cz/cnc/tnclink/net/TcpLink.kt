@@ -27,19 +27,20 @@ class TcpLink(
     private val host: String,
     private val port: Int,
     private val connectTimeoutMs: Int = 5000,
-    var listener: TrafficListener? = null,
+    override var listener: TrafficListener? = null,
     /** Továrna socketů – na Androidu socket vázaný na WiFi síť (ESP AP bez internetu). */
     private val socketFactory: SocketFactory? = null,
-) {
+) : ByteLink {
+    override val description: String get() = "WiFi $host:$port"
     private var socket: Socket? = null
     private var input: InputStream? = null
     private var output: OutputStream? = null
 
-    val isConnected: Boolean
+    override val isConnected: Boolean
         get() = socket?.let { it.isConnected && !it.isClosed } == true
 
     @Throws(IOException::class)
-    fun connect() {
+    override fun connect() {
         close()
         val s = socketFactory?.createSocket() ?: Socket()
         s.tcpNoDelay = true
@@ -51,7 +52,7 @@ class TcpLink(
         listener?.onTraffic(Dir.INFO, "Připojeno k $host:$port".toByteArray())
     }
 
-    fun close() {
+    override fun close() {
         val s = socket ?: return
         try {
             s.close()
@@ -64,21 +65,19 @@ class TcpLink(
     }
 
     @Throws(IOException::class)
-    fun write(data: ByteArray, off: Int = 0, len: Int = data.size - off) {
+    override fun write(data: ByteArray, off: Int, len: Int) {
         val out = output ?: throw IOException("Není připojeno")
         out.write(data, off, len)
         out.flush()
         listener?.onTraffic(Dir.TX, data.copyOfRange(off, off + len))
     }
 
-    fun write(b: Int) = write(byteArrayOf(b.toByte()))
-
     /**
      * Přečte jeden bajt. Vrací -1 při vypršení [timeoutMs].
      * @throws IOException když spojení spadne.
      */
     @Throws(IOException::class)
-    fun readByte(timeoutMs: Int): Int {
+    override fun readByte(timeoutMs: Int): Int {
         val s = socket ?: throw IOException("Není připojeno")
         val inp = input ?: throw IOException("Není připojeno")
         s.soTimeout = timeoutMs.coerceAtLeast(1)
@@ -96,7 +95,7 @@ class TcpLink(
      * Přečte, co je k dispozici (min. 1 bajt), nebo vrátí prázdné pole při timeoutu.
      */
     @Throws(IOException::class)
-    fun readSome(timeoutMs: Int, max: Int = 4096): ByteArray {
+    override fun readSome(timeoutMs: Int, max: Int): ByteArray {
         val s = socket ?: throw IOException("Není připojeno")
         val inp = input ?: throw IOException("Není připojeno")
         s.soTimeout = timeoutMs.coerceAtLeast(1)
@@ -114,7 +113,7 @@ class TcpLink(
 
     /** Přečte přesně [n] bajtů, jinak vyhodí výjimku (timeout platí pro každý dílčí read). */
     @Throws(IOException::class)
-    fun readExactly(n: Int, timeoutMs: Int): ByteArray {
+    override fun readExactly(n: Int, timeoutMs: Int): ByteArray {
         val s = socket ?: throw IOException("Není připojeno")
         val inp = input ?: throw IOException("Není připojeno")
         s.soTimeout = timeoutMs.coerceAtLeast(1)
@@ -135,7 +134,7 @@ class TcpLink(
 
     /** Zahodí vše, co čeká ve vstupním bufferu. */
     @Throws(IOException::class)
-    fun drain() {
+    override fun drain() {
         while (readSome(30).isNotEmpty()) { /* nic */ }
     }
 }

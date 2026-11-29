@@ -1,6 +1,9 @@
 package cz.cnc.tnclink.data
 
 import android.content.Context
+import cz.cnc.tnclink.net.HwFlow
+import cz.cnc.tnclink.net.Parity
+import cz.cnc.tnclink.net.SerialParams
 import cz.cnc.tnclink.proto.BccMode
 import cz.cnc.tnclink.proto.LineEnding
 import cz.cnc.tnclink.proto.TextTransferOptions
@@ -8,19 +11,25 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+/** Fyzické připojení k řízení. */
+enum class LinkType(val label: String, val description: String) {
+    WIFI("WiFi (ESP most / Ethernet TNC)", "TCP spojení na IP adresu ESP RS-232 mostu nebo řízení."),
+    USB("USB kabel (převodník USB → RS-232)", "Převodník FTDI / PL2303 / CP210x / CH340 zapojený do telefonu přes OTG redukci USB-C."),
+}
+
 enum class Protocol(val label: String, val defaultPort: Int, val description: String) {
     TEXT(
-        "Text (EXT / ME / FE) přes ESP",
+        "Text (EXT / ME / FE)",
         23,
-        "Blokový přenos NC programu jako text s XON/XOFF a ETX. TNC rozhraní nastavte na EXT1/EXT2 (nebo ME/FE). Nejspolehlivější režim pro RS-232 přes ESP.",
+        "Blokový přenos NC programu jako text s XON/XOFF a ETX. TNC rozhraní nastavte na EXT1/EXT2 (nebo ME/FE). Nejspolehlivější režim pro RS-232 (ESP i USB kabel).",
     ),
     LSV2_SERIAL(
-        "LSV-2 sériově přes ESP (experimentální)",
+        "LSV-2 sériově (experimentální)",
         23,
         "Protokol TNCremo po RS-232 – správa souborů na řízení. Rozhraní TNC nastavte na LSV-2. Rámování podle DIN 66019.",
     ),
     LSV2_TCP(
-        "LSV-2 Ethernet (port 19000)",
+        "LSV-2 Ethernet (port 19000) – jen WiFi",
         19000,
         "Pro TNC s ethernetovým rozhraním (iTNC 530, TNC 320/620/640, TNC7) – stejné jako TNCremo přes síť.",
     ),
@@ -29,13 +38,21 @@ enum class Protocol(val label: String, val defaultPort: Int, val description: St
 data class MachineProfile(
     val id: String = UUID.randomUUID().toString(),
     val name: String = "Stroj",
+    val link: LinkType = LinkType.WIFI,
     val host: String = "192.168.4.1",
     val port: Int = 23,
     val protocol: Protocol = Protocol.TEXT,
     val bccMode: BccMode = BccMode.STUFFED_WITH_DLE_ETX,
     val startDir: String = "TNC:\\",
     val text: TextTransferOptions = TextTransferOptions(),
+    /** Parametry RS-232 pro USB převodník. */
+    val serial: SerialParams = SerialParams(),
+    /** Preferovaný převodník "VID:PID" (prázdné = první nalezený). */
+    val usbKey: String = "",
 ) {
+    val connectionText: String
+        get() = if (link == LinkType.USB) "USB · ${serial.short}" else "$host:$port"
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("name", name); put("host", host); put("port", port)
         put("protocol", protocol.name); put("bcc", bccMode.name); put("startDir", startDir)
@@ -43,6 +60,9 @@ data class MachineProfile(
         put("eol", text.lineEnding.name); put("lineDelay", text.lineDelayMs)
         put("startTimeout", text.startTimeoutSec); put("rxDc1", text.sendDc1OnReceive)
         put("rxIdle", text.receiveIdleSec)
+        put("link", link.name); put("usbKey", usbKey)
+        put("baud", serial.baud); put("dataBits", serial.dataBits); put("parity", serial.parity.name)
+        put("stopBits", serial.stopBits); put("hwFlow", serial.hwFlow.name)
     }
 
     companion object {
@@ -65,6 +85,15 @@ data class MachineProfile(
                     startTimeoutSec = o.optInt("startTimeout", d.startTimeoutSec),
                     sendDc1OnReceive = o.optBoolean("rxDc1", d.sendDc1OnReceive),
                     receiveIdleSec = o.optInt("rxIdle", d.receiveIdleSec),
+                ),
+                link = runCatching { LinkType.valueOf(o.optString("link")) }.getOrDefault(LinkType.WIFI),
+                usbKey = o.optString("usbKey", ""),
+                serial = SerialParams(
+                    baud = o.optInt("baud", 9600),
+                    dataBits = o.optInt("dataBits", 7),
+                    parity = runCatching { Parity.valueOf(o.optString("parity")) }.getOrDefault(Parity.EVEN),
+                    stopBits = o.optInt("stopBits", 2),
+                    hwFlow = runCatching { HwFlow.valueOf(o.optString("hwFlow")) }.getOrDefault(HwFlow.NONE),
                 ),
             )
         }

@@ -1,20 +1,32 @@
 package cz.cnc.tnclink.ui
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cz.cnc.tnclink.data.LocalEntry
+import cz.cnc.tnclink.data.LinkType
 import cz.cnc.tnclink.data.LocalFolder
 import cz.cnc.tnclink.data.MachineProfile
 import cz.cnc.tnclink.data.ProfileStore
 import cz.cnc.tnclink.data.Protocol
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import cz.cnc.tnclink.net.ByteLink
 import cz.cnc.tnclink.net.Dir
 import cz.cnc.tnclink.net.TcpLink
 import cz.cnc.tnclink.net.TrafficListener
+import cz.cnc.tnclink.net.UsbSerialFinder
+import cz.cnc.tnclink.net.UsbSerialInfo
+import cz.cnc.tnclink.net.UsbSerialLink
 import cz.cnc.tnclink.proto.ControlInfo
 import cz.cnc.tnclink.proto.Lsv2Client
 import cz.cnc.tnclink.proto.Lsv2SerialTransport
@@ -56,6 +68,8 @@ data class UiState(
     val localEntries: List<LocalEntry> = emptyList(),
     val log: List<LogLine> = emptyList(),
     val hexLog: Boolean = false,
+    val usbDevices: List<UsbSerialInfo> = emptyList(),
+    val linkDescription: String = "",
 ) {
     val profile: MachineProfile? get() = profiles.firstOrNull { it.id == selectedId } ?: profiles.firstOrNull()
 }
@@ -66,7 +80,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     private val ioLock = Mutex()
-    private var link: TcpLink? = null
+    private var link: ByteLink? = null
     private var lsv2: Lsv2Client? = null
     private var text: TextTransfer? = null
     private var folder: LocalFolder? = null
@@ -110,6 +124,56 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun info(msg: String) = traffic.onTraffic(Dir.INFO, msg.toByteArray())
 
+    // ---------------- USB ----------------
+
+    private val usbReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            refreshUsb()
+            val dev = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+            val current = link as? UsbSerialLink
+            if (intent.action == UsbManager.ACTION_USB_DEVICE_DETACHED && current != null &&
+                (dev == null || dev.deviceName == current.deviceName)
+            ) {
+                disconnect()
+                status("USB převodník odpojen")
+            } else if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
+                info("USB převodník připojen")
+            }
+        }
+    }
+
+    init {
+        refreshUsb()
+        // systémové broadcasty o připojení/odpojení USB (posílá je systém, proto EXPORTED)
+        ContextCompat.registerReceiver(
+            app, usbReceiver,
+            IntentFilter().apply {
+                addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+                addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+            },
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+    }
+
+    fun refreshUsb() {
+        val list = runCatching { UsbSerialFinder.list(getApplication()) }.getOrDefault(emptyList())
+        _ui.update { it.copy(usbDevices = list) }
+    }
+
+    private suspend fun openUsbLink(p: MachineProfile): ByteLink {
+        val app = getApplication<Application>()
+        val devices = UsbSerialFinder.list(app)
+        _ui.update { it.copy(usbDevices = devices) }
+        if (devices.isEmpty()) {
+            throw IllegalStateException("Nenalezen USB převodník – zkontrolujte OTG redukci a kabel")
+        }
+        val dev = devices.firstOrNull { it.key == p.usbKey } ?: devices.first()
+        if (!UsbSerialFinder.requestPermission(app, dev.device)) {
+            throw IllegalStateException("Přístup k USB zařízení nebyl povolen")
+        }
+        return UsbSerialLink(app, dev, p.serial, traffic)
+    }
+
     private fun status(msg: String) {
         _ui.update { it.copy(status = msg) }
         info(msg)
@@ -152,16 +216,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun connect() {
         val p = _ui.value.profile ?: return
         if (_ui.value.conn != ConnState.DISCONNECTED) return
-        _ui.update { it.copy(conn = ConnState.CONNECTING, status = "Připojuji ${p.host}:${p.port}…") }
+        _ui.update { it.copy(conn = ConnState.CONNECTING, status = "Připojuji ${p.connectionText}…") }
         launchIo {
-            val l = TcpLink(p.host, p.port, 5000, traffic, wifiSocketFactory())
+            if (p.link == LinkType.USB && p.protocol == Protocol.LSV2_TCP) {
+                _ui.update { it.copy(conn = ConnState.DISCONNECTED) }
+                throw IllegalStateException("LSV-2 Ethernet nejde přes USB kabel – zvolte Text nebo LSV-2 sériově")
+            }
+            val l: ByteLink = try {
+                if (p.link == LinkType.USB) openUsbLink(p) else TcpLink(p.host, p.port, 5000, traffic, wifiSocketFactory())
+            } catch (e: Exception) {
+                _ui.update { it.copy(conn = ConnState.DISCONNECTED) }
+                throw e
+            }
             try {
                 l.connect()
                 link = l
+                _ui.update { it.copy(linkDescription = l.description) }
                 when (p.protocol) {
                     Protocol.TEXT -> {
                         text = TextTransfer(l)
-                        _ui.update { it.copy(conn = ConnState.CONNECTED, status = "Připojeno – textový režim") }
+                        _ui.update { it.copy(conn = ConnState.CONNECTED, status = "Připojeno (${l.description}) – textový režim") }
                     }
                     Protocol.LSV2_TCP, Protocol.LSV2_SERIAL -> {
                         val transport = if (p.protocol == Protocol.LSV2_TCP) Lsv2TcpTransport(l)
@@ -197,7 +271,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             l?.close()
         }
         _ui.update {
-            it.copy(conn = ConnState.DISCONNECTED, busy = false, progress = null, control = null,
+            it.copy(conn = ConnState.DISCONNECTED, busy = false, progress = null, control = null, linkDescription = "",
                 remoteEntries = emptyList(), remotePath = "", drives = emptyList(), status = "Odpojeno")
         }
     }
@@ -395,6 +469,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        runCatching { getApplication<Application>().unregisterReceiver(usbReceiver) }
         link?.close()
         super.onCleared()
     }

@@ -1,7 +1,7 @@
 package cz.cnc.tnclink.proto
 
 import cz.cnc.tnclink.net.Dir
-import cz.cnc.tnclink.net.TcpLink
+import cz.cnc.tnclink.net.ByteLink
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
@@ -49,7 +49,7 @@ interface Lsv2Transport {
  * Formát ověřen podle open-source knihovny pyLSV2.
  */
 class Lsv2TcpTransport(
-    private val link: TcpLink,
+    private val link: ByteLink,
     private val timeoutMs: Int = 15000,
 ) : Lsv2Transport {
     override var bufferSize: Int = 256
@@ -115,7 +115,7 @@ enum class BccMode(val label: String) {
  * „Text (EXT/ME)“.
  */
 class Lsv2SerialTransport(
-    private val link: TcpLink,
+    private val link: ByteLink,
     var bccMode: BccMode = BccMode.STUFFED_WITH_DLE_ETX,
     private val t0BlockMs: Int = 3000, // LSV2TIME0 – příjem bloku STX..ETX
     private val t1AckMs: Int = 3000, // LSV2TIME1 – potvrzení ENQ / BCC

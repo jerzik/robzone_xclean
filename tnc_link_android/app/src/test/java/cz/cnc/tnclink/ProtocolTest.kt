@@ -235,7 +235,8 @@ class ProtocolTest {
         val link = TcpLink("127.0.0.1", port); link.connect()
         val program = "0 BEGIN PGM TEST MM\n1 TOOL CALL 1 Z S3000\n2 L X+10 Y+10 R0 FMAX\n3 END PGM TEST MM\n"
         TextTransfer(link).send(program, TextTransferOptions(startTimeoutSec = 5))
-        link.close(); th.join(2000)
+        th.join(3000) // server skončí po ETX; teprve pak zavřít (jinak RST zahodí data)
+        link.close()
         assertEquals(program.replace("\n", "\r\n"), received.toString("ISO-8859-1"))
     }
 
@@ -267,5 +268,29 @@ class ProtocolTest {
         assertEquals("TNC:\\nc_prog\\A.H", MainViewModel.joinRemote("TNC:\\nc_prog\\", "A.H"))
         assertEquals("TNC:\\", MainViewModel.parentRemote("TNC:\\nc_prog\\"))
         assertEquals(null, MainViewModel.parentRemote("TNC:\\"))
+    }
+}
+
+class ByteQueueTest {
+    @Test
+    fun putTakeTimeoutAndFail() {
+        val q = cz.cnc.tnclink.net.ByteQueue(8)
+        assertEquals(0, q.take(4, 20).size) // timeout
+        q.put(byteArrayOf(1, 2, 3))
+        assertArrayEquals(byteArrayOf(1, 2), q.take(2, 10))
+        assertArrayEquals(byteArrayOf(3), q.take(10, 10))
+        // přeplnění zahodí nejstarší
+        q.put(ByteArray(10) { it.toByte() })
+        assertTrue(q.overflowed)
+        assertArrayEquals(ByteArray(8) { (it + 2).toByte() }, q.take(100, 10))
+        // čekající čtení probudí data z jiného vlákna
+        val t = thread { Thread.sleep(50); q.put(byteArrayOf(42)) }
+        assertArrayEquals(byteArrayOf(42), q.take(1, 2000))
+        t.join()
+        q.fail(java.io.IOException("odpojeno"))
+        try {
+            q.take(1, 1000); org.junit.Assert.fail("čekána výjimka")
+        } catch (_: java.io.IOException) {
+        }
     }
 }

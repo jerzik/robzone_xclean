@@ -87,7 +87,7 @@ fun App(vm: MainViewModel) {
                     Column {
                         Text("TNC Link", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            profile?.let { "${it.name} · ${it.host}:${it.port}" } ?: "",
+                            profile?.let { "${it.name} · ${ui.linkDescription.ifEmpty { it.connectionText }}" } ?: "",
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
