@@ -1,0 +1,105 @@
+name: KlarView build
+
+on:
+  push:
+    paths:
+      - "cnc_viewer/**"
+      - ".github/workflows/klarview.yml"
+    tags:
+      - "klarview-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: cnc_viewer
+
+jobs:
+  web:
+    name: Testy + web (jeden HTML soubor)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cnc_viewer/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KlarView-web
+          path: cnc_viewer/www/index.html
+
+  android:
+    name: Android APK
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cnc_viewer/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap add android && node scripts/patch-android.mjs
+      - run: npx cap sync android
+      - name: Gradle assembleDebug
+        working-directory: cnc_viewer/android
+        run: ./gradlew assembleDebug --no-daemon
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk KlarView-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KlarView-android
+          path: cnc_viewer/KlarView-android.apk
+
+  windows:
+    name: Windows EXE
+    needs: web
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cnc_viewer/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npx electron-builder --win --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KlarView-windows
+          path: |
+            cnc_viewer/dist/*.exe
+
+  release:
+    name: GitHub release
+    if: startsWith(github.ref, 'refs/tags/klarview-v')
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - name: Vytvořit release
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" out/*/* \
+            --repo "${GITHUB_REPOSITORY}" --title "KlarView ${GITHUB_REF_NAME#klarview-v}" \
+            --notes "KlarView – backplot a editor Heidenhain Klartext. Windows: KlarView-*-portable.exe (bez instalace) nebo KlarView Setup *.exe. Android: KlarView-android.apk. Web/offline: index.html." \
+            --latest=false --prerelease
