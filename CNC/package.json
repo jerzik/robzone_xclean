@@ -1,0 +1,22 @@
+{
+  "name": "klarview",
+  "productName": "KlarView",
+  "version": "1.0.0",
+  "description": "Backplot a editor Heidenhain Klartext (3 osy) – webová verze",
+  "private": true,
+  "scripts": {
+    "dev": "node build.mjs --dev",
+    "build": "node build.mjs",
+    "test": "node test/parser.test.mjs"
+  },
+  "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "@lezer/highlight": "^1.2.5",
+    "esbuild": "^0.28.2"
+  },
+  "type": "module"
+}

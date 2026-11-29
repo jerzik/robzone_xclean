@@ -3,9 +3,6 @@ import { EditorState, StateField, StateEffect, RangeSetBuilder, Prec } from '@co
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, Decoration } from '@codemirror/view';
 import { history, defaultKeymap, historyKeymap, indentWithTab, undo, redo } from '@codemirror/commands';
 import { search, searchKeymap, highlightSelectionMatches, openSearchPanel } from '@codemirror/search';
-import { Capacitor } from '@capacitor/core';
-import { Filesystem, Directory } from '@capacitor/filesystem';
-import { Share } from '@capacitor/share';
 import { klartext, klartextHighlight, editorTheme } from './klartext.js';
 import { interpret, renumber, K_RAPID, K_LINE, K_ARC, K_CYCLE } from './parser.js';
 import { Viewer } from './viewer.js';
@@ -13,8 +10,6 @@ import DEMO from '../samples/DEMO.H';
 
 const VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : 'dev';
 const $ = s => document.querySelector(s);
-const isNative = Capacitor.isNativePlatform();
-const native = window.klarNative || null; // Electron
 const store = {
   get(k, d) { try { const v = localStorage.getItem('klarview.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('klarview.' + k, JSON.stringify(v)); } catch { /* bez úložiště */ } },
@@ -294,12 +289,7 @@ function loadText(bytes, name, extra = {}) {
 
 async function openFile() {
   try {
-    if (native) {
-      const r = await native.open();
-      if (r) loadText(r.data, r.name, { path: r.path });
-      return;
-    }
-    if (window.showOpenFilePicker && !isNative) {
+    if (window.showOpenFilePicker) {
       const [h] = await window.showOpenFilePicker({ multiple: false });
       const f = await h.getFile();
       loadText(new Uint8Array(await f.arrayBuffer()), f.name, { handle: h });
@@ -314,30 +304,9 @@ $('#file-input').addEventListener('change', async e => {
   if (f) loadText(new Uint8Array(await f.arrayBuffer()), f.name);
 });
 
-const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
-
 async function saveFile(as) {
   const bytes = outputBytes();
   try {
-    if (native) {
-      const r = as || !file.path ? await native.saveAs(file.name, bytes) : await native.save(file.path, bytes);
-      if (r) { file.path = r.path; file.name = r.name; setDirty(false); toast('Uloženo: ' + r.path); }
-      return;
-    }
-    if (isNative) {
-      const path = 'KlarView/' + file.name;
-      try {
-        const r = await Filesystem.writeFile({ path, data: b64(bytes), directory: Directory.Documents, recursive: true });
-        setDirty(false); toast('Uloženo do Dokumenty/' + path);
-        void r;
-      } catch (err) {
-        await Filesystem.writeFile({ path: file.name, data: b64(bytes), directory: Directory.Cache });
-        const { uri } = await Filesystem.getUri({ path: file.name, directory: Directory.Cache });
-        await Share.share({ title: file.name, files: [uri] });
-        setDirty(false);
-      }
-      return;
-    }
     if (window.showSaveFilePicker) {
       let h = file.handle;
       if (as || !h) h = await window.showSaveFilePicker({ suggestedName: file.name });
@@ -362,12 +331,6 @@ async function saveFile(as) {
 async function shareFile() {
   const bytes = outputBytes();
   try {
-    if (isNative) {
-      await Filesystem.writeFile({ path: file.name, data: b64(bytes), directory: Directory.Cache });
-      const { uri } = await Filesystem.getUri({ path: file.name, directory: Directory.Cache });
-      await Share.share({ title: file.name, files: [uri] });
-      return;
-    }
     const f = new File([bytes], file.name, { type: 'text/plain' });
     if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: file.name });
     else saveFile(true);
@@ -390,7 +353,6 @@ function setDirty(d) {
   $('#st-file').textContent = file.name + (d ? ' •' : '');
   $('#st-file').title = file.path || file.name;
   document.title = (d ? '• ' : '') + file.name + ' – KlarView';
-  if (native && native.setTitle) native.setTitle(document.title);
 }
 function autosave() { store.set('autosave', { text: docText(), name: file.name, enc: file.enc, eol: file.eol, dirty: file.dirty }); }
 
@@ -503,7 +465,7 @@ function bindToolbar() {
   sp.value = String(settings.simSpeed);
   sp.addEventListener('change', () => { settings.simSpeed = +sp.value; store.set('settings', settings); });
   $('#b-play').innerHTML = ICON.play;
-  if (!isNative && !navigator.canShare) $('#b-share').hidden = true;
+  if (!navigator.canShare) $('#b-share').hidden = true;
 }
 
 // ------------------------------------------------------------------ rozdělení plochy
@@ -545,7 +507,7 @@ document.addEventListener('drop', async e => {
   const f = e.dataTransfer.files[0];
   if (f) loadText(new Uint8Array(await f.arrayBuffer()), f.name);
 });
-window.addEventListener('beforeunload', e => { if (file.dirty && !native && !isNative) { autosave(); e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (file.dirty) { autosave(); e.preventDefault(); e.returnValue = ''; } });
 document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(); });
 document.addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('.cm-editor, input, select, textarea')) return;
@@ -558,11 +520,7 @@ bindToolbar();
 bindSplit();
 applyFont();
 $('#ver').textContent = VERSION;
-(async () => {
-  if (native && native.initial) {
-    const r = await native.initial();
-    if (r) { loadText(r.data, r.name, { path: r.path }); return; }
-  }
+(() => {
   const a = store.get('autosave', null);
   if (a && a.text) {
     gotFirst = false;
@@ -572,5 +530,4 @@ $('#ver').textContent = VERSION;
   }
   loadText(new TextEncoder().encode(DEMO), 'DEMO.H');
 })();
-if (native && native.onOpen) native.onOpen(r => loadText(r.data, r.name, { path: r.path }));
 void K_RAPID; void K_LINE; void K_ARC; void K_CYCLE;

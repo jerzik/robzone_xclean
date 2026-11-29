@@ -1,9 +1,8 @@
 # KlarView – backplot a editor Heidenhain Klartext
 
-Editor NC programů v dialogu Heidenhain (Klartext) s 3D náhledem dráhy nástroje – pro **Windows** i **Android**.
-Funguje offline, bez instalace dalších knihoven.
-
-![princip](assets/icon.svg)
+Editor NC programů v dialogu Heidenhain (Klartext) s 3D náhledem dráhy nástroje.
+Zatím **webová verze** (ladění GUI) – jeden soubor `www/index.html`, funguje offline v Chrome/Edge na Windows i Androidu.
+Obálky pro Windows (Electron) a Android (Capacitor) jsou připravené v historii gitu (commit `81c9b7b`) a vrátí se po doladění GUI.
 
 ## Co umí
 
@@ -33,33 +32,23 @@ Funguje offline, bez instalace dalších knihoven.
 
 Zobrazuje se **programovaný obrys** (bez korekce rádiusu nástroje). Náhled je orientační – vždy ověřte simulací na stroji.
 
-## Instalace
+## Spuštění
 
-Hotové soubory sestavuje GitHub Actions (workflow **KlarView build**) – v běhu workflow dole v sekci *Artifacts*:
-
-- **Windows**: `KlarView-windows` → `KlarView-1.0.0-portable.exe` (spustí se bez instalace) nebo `KlarView Setup 1.0.0.exe`
-  (instalátor, přiřadí příponu `.h` – dvojklik na program otevře KlarView). Windows SmartScreen může upozornit na nepodepsanou aplikaci → *Další informace → Přesto spustit*.
-- **Android**: `KlarView-android` → `KlarView-android.apk`. V telefonu povolte instalaci z neznámých zdrojů.
-  Ukládání jde do *Dokumenty/KlarView/*, tlačítkem **Sdílet** pošlete program na Disk, e‑mail, USB…
-- **Bez instalace**: `www/index.html` stačí otevřít v Chrome/Edge (funguje offline).
-
-Release se vytvoří po pushnutí tagu `klarview-v1.0.0` (označen jako *pre‑release*, aby nekolidoval s HACS vydáními integrace).
-
-## Vývoj
+- **Hotová aplikace**: otevřete `www/index.html` v Chrome nebo Edge (dvojklik, funguje offline).
+- **Ladění GUI** (živé obnovení stránky po každé změně v `src/`):
 
 ```bash
-cd cnc_viewer
+cd CNC
 npm install
-npm test            # testy interpretu
-npm run build       # → www/index.html (jeden soubor)
-npm start           # desktop (Electron)
-npm run dist:win    # Windows .exe (na Windows)
-npx cap add android && node scripts/patch-android.mjs
-npm run android:apk # Android APK (potřeba Android SDK + JDK 21)
+npm run dev      # http://localhost:8080 – vypíše i adresu pro mobil ve stejné síti
+npm test         # testy interpretu
+npm run build    # → www/index.html (jeden soubor, minifikovaný)
 ```
 
+Na telefonu otevřete adresu `http://<IP počítače>:8080`, kterou `npm run dev` vypíše – stránka se po uložení změny sama obnoví.
+
 Struktura: `src/parser.js` (interpret Klartextu), `src/viewer.js` (3D náhled), `src/klartext.js` (zvýraznění syntaxe),
-`src/main.js` (aplikace), `electron/` (Windows), `capacitor.config.json` (Android), `samples/DEMO.H` (ukázka).
+`src/main.js` (aplikace), `src/index.html` + `src/style.css` (GUI), `samples/DEMO.H` (ukázkový program).
 
 ### Ovládání
 

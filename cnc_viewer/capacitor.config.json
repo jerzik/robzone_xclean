@@ -1,6 +1,0 @@
-{
-  "appId": "cz.klarview.app",
-  "appName": "KlarView",
-  "webDir": "www",
-  "android": { "backgroundColor": "#0f131b" }
-}
