@@ -81,17 +81,18 @@ export const klartextHighlight = syntaxHighlighting(HighlightStyle.define([
   { tag: T.string, color: 'var(--hl-string)' },
 ]));
 
-export const editorTheme = EditorView.theme({
+export const editorTheme = dark => EditorView.theme({
   '&': { height: '100%', fontSize: 'var(--ed-font, 14px)', backgroundColor: 'var(--ed-bg)', color: 'var(--ed-fg)' },
   '.cm-scroller': { fontFamily: 'ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace', lineHeight: '1.5' },
   '.cm-gutters': { backgroundColor: 'var(--ed-gutter)', color: 'var(--ed-gutter-fg)', border: 'none' },
   '.cm-activeLine': { backgroundColor: 'var(--ed-active)' },
   '.cm-activeLineGutter': { backgroundColor: 'var(--ed-active)' },
-  '.cm-picked': { backgroundColor: 'var(--ed-picked) !important', boxShadow: 'inset 3px 0 0 #ffe600' },
+  '.cm-picked': { backgroundColor: 'var(--ed-picked) !important', boxShadow: 'inset 3px 0 0 var(--ed-picked-bar)' },
   '.cm-warnline': { textDecoration: 'underline wavy rgba(255,170,0,.7)', textUnderlineOffset: '3px' },
   '&.cm-focused .cm-cursor': { borderLeftColor: 'var(--ed-cursor)', borderLeftWidth: '2px' },
   '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'var(--ed-sel) !important' },
   '.cm-panels': { backgroundColor: 'var(--panel)', color: 'var(--fg)' },
+  '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--line)' },
   '.cm-searchMatch': { backgroundColor: 'rgba(255,200,0,.25)' },
   '.cm-searchMatch-selected': { backgroundColor: 'rgba(255,140,0,.5)' },
-}, { dark: true });
+}, { dark });

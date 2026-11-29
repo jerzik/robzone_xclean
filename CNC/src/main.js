@@ -1,23 +1,79 @@
-// KlarView – hlavní aplikace
-import { EditorState, StateField, StateEffect, RangeSetBuilder, Prec } from '@codemirror/state';
+// KlarView – hlavní aplikace (web)
+import { EditorState, StateField, StateEffect, RangeSetBuilder, Prec, Compartment } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, Decoration } from '@codemirror/view';
 import { history, defaultKeymap, historyKeymap, indentWithTab, undo, redo } from '@codemirror/commands';
-import { search, searchKeymap, highlightSelectionMatches, openSearchPanel } from '@codemirror/search';
+import { search, searchKeymap, highlightSelectionMatches, openSearchPanel, searchPanelOpen } from '@codemirror/search';
 import { klartext, klartextHighlight, editorTheme } from './klartext.js';
-import { interpret, renumber, K_RAPID, K_LINE, K_ARC, K_CYCLE } from './parser.js';
+import { interpret, renumber, K_RAPID } from './parser.js';
 import { Viewer } from './viewer.js';
+import { createFindPanel } from './findpanel.js';
+import { replaceInText, editValues, toolCallLines, toolRange, describeToolCall } from './nctools.js';
 import DEMO from '../samples/DEMO.H';
 
 const VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : 'dev';
 const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
 const store = {
   get(k, d) { try { const v = localStorage.getItem('klarview.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('klarview.' + k, JSON.stringify(v)); } catch { /* bez úložiště */ } },
 };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+// ------------------------------------------------------------------ ikony (24×24, obrys)
+const I = {
+  new: '<path d="M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><path d="M14 2v5h5M12 11v6M9 14h6"/>',
+  open: '<path d="M3 7V5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v2"/><path d="M3 19l2.6-7.8A2 2 0 0 1 7.5 10H22l-2.6 8.6a2 2 0 0 1-1.9 1.4H5a2 2 0 0 1-2-2V7"/>',
+  save: '<path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7 3v5h8V3M7 21v-7h10v7"/>',
+  saveas: '<path d="M14 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v4"/><path d="M7 3v5h8V3M7 21v-7h5M15 21l6-6-2-2-6 6v2z"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>',
+  find: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/>',
+  replace: '<circle cx="9" cy="9" r="5.5"/><path d="M13 13l3 3M14 21h7M18 18l3 3-3 3"/>',
+  bulk: '<path d="M4 5h9M4 10h9M4 15h6"/><path d="M14 13l3 3 5-6"/><path d="M15 5h5M15 9h3"/>',
+  goto: '<path d="M4 12h12M12 6l6 6-6 6"/><path d="M20 4v16"/>',
+  toolPrev: '<path d="M8 3v7M5 3h6l-1 7H6zM8 10v4"/><path d="M8 14a2 2 0 0 0 0 4"/><path d="M21 12h-7M17 8l-4 4 4 4"/>',
+  toolNext: '<path d="M16 3v7M13 3h6l-1 7h-4zM16 10v4"/><path d="M16 14a2 2 0 0 1 0 4"/><path d="M3 12h7M7 8l4 4-4 4"/>',
+  fontDown: '<path d="M4 18l5-12 5 12M5.7 14h6.6"/><path d="M16 12h5"/>',
+  fontUp: '<path d="M4 18l5-12 5 12M5.7 14h6.6"/><path d="M16 12h5M18.5 9.5v5"/>',
+  renum: '<path d="M4 6h2v5M4 11h4M5 15.5a1.5 1.5 0 0 1 3 .5c0 1.5-3 2-3 4h3M12 7h8M12 12h8M12 17h8"/>',
+  values: '<path d="M4 7h7M4 12h5M4 17h7"/><path d="M15 9V5M13 7h4M14 17h4M20 15l-4 4"/>',
+  iso: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>',
+  top: '<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 9h16"/><path d="M12 14l0 0"/>',
+  front: '<path d="M4 8l4-4h12v12l-4 4H4z"/><path d="M4 8h12v12M16 8l4-4"/>',
+  right: '<path d="M20 8l-4-4H4v12l4 4h12z"/><path d="M20 8H8v12M8 8L4 4"/>',
+  fit: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
+  rapid: '<path d="M3 18l18-12" stroke-dasharray="3 3"/><path d="M15 6h6v6"/>',
+  stock: '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+  colors: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" class="f"/>',
+  focus: '<circle cx="12" cy="12" r="3"/><path d="M3 9V5a2 2 0 0 1 2-2h4M15 3h4a2 2 0 0 1 2 2v4M21 15v4a2 2 0 0 1-2 2h-4M9 21H5a2 2 0 0 1-2-2v-4"/>',
+  theme: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  themeDark: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  play: '<path d="M7 4l13 8-13 8z" class="f"/>',
+  pause: '<path d="M6 4h4v16H6zM14 4h4v16h-4z" class="f"/>',
+  start: '<path d="M6 5v14" /><path d="M19 5l-10 7 10 7z" class="f"/>',
+  end: '<path d="M18 5v14"/><path d="M5 5l10 7-10 7z" class="f"/>',
+  stepPrev: '<path d="M16 5l-9 7 9 7z" class="f"/>',
+  stepNext: '<path d="M8 5l9 7-9 7z" class="f"/>',
+};
+const svg = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[name] || ''}</svg>`;
+function paintIcons(root = document) {
+  for (const b of root.querySelectorAll('[data-icon]')) {
+    const label = b.textContent.trim();
+    b.innerHTML = svg(b.dataset.icon) + (label ? `<span>${esc(label)}</span>` : '');
+    if (!b.getAttribute('aria-label')) b.setAttribute('aria-label', b.title || label);
+  }
+}
 
 // ------------------------------------------------------------------ stav
-const file = { name: 'DEMO.H', path: null, handle: null, enc: 'utf-8', eol: '\r\n', dirty: false };
-const settings = Object.assign({ colorMode: 'type', showRapid: true, showStock: true, rapidRate: 10000, font: 14, split: 42, oneFinger: 'rotate', simSpeed: 1 }, store.get('settings', {}));
+const file = { name: 'DEMO.H', handle: null, enc: 'utf-8', eol: '\r\n', dirty: false };
+const settings = Object.assign({
+  colorMode: 'type', showRapid: true, showStock: true, rapidRate: 10000, font: 14, split: 42, oneFinger: 'rotate', simSpeed: 1,
+  tab: 'edit', focusTool: false, bulkRows: [{ find: '', replace: '' }, { find: '', replace: '' }], bulkOpts: {}, valOpts: { addr: 'F', op: 'mul', num: 1.1 },
+}, store.get('settings', {}));
+const saveSettings = () => store.set('settings', settings);
+let theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 let res = null;
 let pickedBlock = -1;
 
@@ -48,7 +104,7 @@ const warnField = StateField.define({
     for (const e of tr.effects) if (e.is(setWarn)) {
       const b = new RangeSetBuilder();
       const doc = tr.state.doc;
-      for (const l of e.value) if (l >= 1 && l <= doc.lines) b.add(doc.line(l).from, doc.line(l).from, Decoration.line({ class: 'cm-warnline', attributes: { title: 'Varování – viz panel Info' } }));
+      for (const l of e.value) if (l >= 1 && l <= doc.lines) b.add(doc.line(l).from, doc.line(l).from, Decoration.line({ class: 'cm-warnline', attributes: { title: 'Varování – viz panel Informace' } }));
       deco = b.finish();
     }
     return deco;
@@ -56,61 +112,88 @@ const warnField = StateField.define({
   provide: f => EditorView.decorations.from(f),
 });
 
-let parseTimer = 0, saveTimer = 0, suppressCursorSync = false;
+let parseTimer = 0, saveTimer = 0, suppressCursorSync = false, wantReplace = false;
+const run = fn => () => { fn(); return true; };
 const appKeys = Prec.highest(keymap.of([
-  { key: 'Mod-s', preventDefault: true, run: () => { saveFile(false); return true; } },
-  { key: 'Mod-Shift-s', preventDefault: true, run: () => { saveFile(true); return true; } },
-  { key: 'Mod-o', preventDefault: true, run: () => { openFile(); return true; } },
+  { key: 'Mod-s', preventDefault: true, run: run(() => saveFile(false)) },
+  { key: 'Mod-Shift-s', preventDefault: true, run: run(() => saveFile(true)) },
+  { key: 'Mod-o', preventDefault: true, run: run(() => openFile()) },
+  { key: 'Mod-h', preventDefault: true, run: run(() => openReplace()) },
+  { key: 'Mod-Shift-h', preventDefault: true, run: run(() => openBulk()) },
+  { key: 'Mod-g', preventDefault: true, run: run(() => openGoto()) },
+  { key: 'Alt-PageDown', preventDefault: true, run: run(() => jumpTool(1)) },
+  { key: 'Alt-PageUp', preventDefault: true, run: run(() => jumpTool(-1)) },
 ]));
-
-const extensions = [
-      appKeys, lineNumbers(), highlightActiveLineGutter(), history(), drawSelection(), highlightActiveLine(),
-      highlightSelectionMatches(), search({ top: true }),
-      keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
-      klartext, klartextHighlight, editorTheme, pickedField, warnField,
-      EditorView.updateListener.of(u => {
-        if (u.docChanged) {
-          setDirty(true);
-          clearTimeout(parseTimer);
-          const n = u.state.doc.lines;
-          parseTimer = setTimeout(runParse, n > 50000 ? 900 : n > 5000 ? 450 : 250);
-          clearTimeout(saveTimer);
-          saveTimer = setTimeout(autosave, 1500);
-        }
-        if (u.selectionSet || u.docChanged) {
-          updateCursorStatus();
-          if (!suppressCursorSync && u.selectionSet && !u.docChanged) syncFromCursor();
-        }
-      }),
+const themeComp = new Compartment();
+const searchExt = search({
+  top: true,
+  createPanel: v => {
+    const p = createFindPanel(v, { toast, bulk: (f, r) => openBulk(f, r) });
+    if (wantReplace) p.dom.dataset.focus = 'replace';
+    wantReplace = false;
+    return p;
+  },
+});
+const extensions = () => [
+  appKeys, lineNumbers(), highlightActiveLineGutter(), history(), drawSelection(), highlightActiveLine(),
+  highlightSelectionMatches(), searchExt,
+  keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
+  klartext, klartextHighlight, themeComp.of(editorTheme(theme === 'dark')), pickedField, warnField,
+  EditorView.updateListener.of(u => {
+    if (u.docChanged) {
+      setDirty(true);
+      clearTimeout(parseTimer);
+      const n = u.state.doc.lines;
+      parseTimer = setTimeout(runParse, n > 50000 ? 900 : n > 5000 ? 450 : 250);
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(autosave, 1500);
+    }
+    if (u.selectionSet || u.docChanged) {
+      updateCursorStatus();
+      if (!suppressCursorSync && u.selectionSet && !u.docChanged) syncFromCursor();
+    }
+  }),
 ];
-const view = new EditorView({ parent: $('#editor'), state: EditorState.create({ doc: '', extensions }) });
+const view = new EditorView({ parent: $('#editor'), state: EditorState.create({ doc: '', extensions: extensions() }) });
 
 /** Nový dokument (bez historie zpět). */
 function setDoc(text) {
-  view.setState(EditorState.create({ doc: text, extensions }));
+  view.setState(EditorState.create({ doc: text, extensions: extensions() }));
   view.scrollDOM.scrollTop = 0;
   updateCursorStatus();
 }
 const docText = () => view.state.doc.toString();
+const cursorLine = () => view.state.doc.lineAt(view.state.selection.main.head).number - 1;
 
 // ------------------------------------------------------------------ náhled
 const viewer = new Viewer($('#view'), {
   onPick(seg) {
-    if (seg < 0 || !res) { pickedBlock = -1; viewer.setHighlightBlock(-1); view.dispatch({ effects: setPicked.of(null) }); showHud(-1); return; }
+    if (seg < 0 || !res) { pickedBlock = -1; viewer.setHighlightBlock(-1); view.dispatch({ effects: setPicked.of(null) }); showHud(-1); updateDro(); return; }
     selectBlock(res.segBlock[seg], true);
-    showHud(seg);
   },
-  onHover(seg) { if (seg >= 0) showHud(seg, true); else showHud(pickedSeg(), false); },
+  onHover(seg) { if (seg >= 0) showHud(seg, true); else showHud(firstSegOf(pickedBlock), false); },
 });
 viewer.colorMode = settings.colorMode;
 viewer.showRapid = settings.showRapid;
 viewer.showStock = settings.showStock;
 viewer.oneFinger = settings.oneFinger;
 
-function pickedSeg() {
-  if (!res || pickedBlock < 0) return -1;
-  for (let s = 0; s < res.segBlock.length; s++) if (res.segBlock[s] === pickedBlock) return s;
+function firstSegOf(b) {
+  if (!res || b < 0) return -1;
+  for (let s = 0; s < res.segBlock.length; s++) if (res.segBlock[s] === b) return s;
   return -1;
+}
+function lastSegOf(b) {
+  if (!res || b < 0) return -1;
+  for (let s = res.segBlock.length - 1; s >= 0; s--) if (res.segBlock[s] === b) return s;
+  return -1;
+}
+/** Index nástroje (res.tools) platného na řádku. */
+function toolAtLine(line) {
+  if (!res) return -1;
+  let t = -1;
+  res.tools.forEach((x, i) => { if (x.line <= line) t = i; });
+  return t;
 }
 
 function selectBlock(b, fromView) {
@@ -127,18 +210,27 @@ function selectBlock(b, fromView) {
     selection: { anchor: line.from },
   });
   suppressCursorSync = false;
+  afterSelect();
   if (fromView && matchMedia('(pointer: fine)').matches) view.focus();
 }
 
 function syncFromCursor() {
   if (!res) return;
-  const line = view.state.doc.lineAt(view.state.selection.main.head).number - 1;
+  const line = cursorLine();
   if (line >= res.lineToBlock.length) return;
   const b = res.lineToBlock[line];
   pickedBlock = b;
   viewer.setHighlightBlock(b);
   view.dispatch({ effects: setPicked.of({ from: res.blockStart[b] + 1, to: res.blockEnd[b] + 1 }) });
-  showHud(pickedSeg());
+  afterSelect();
+}
+function afterSelect() {
+  showHud(firstSegOf(pickedBlock));
+  if (!playing) updateDro();
+  const t = toolAtLine(cursorLine());
+  viewer.setFocusTool(settings.focusTool ? t : -1);
+  const sel = $('#tool-list');
+  if (t >= 0 && res.tools[t]) sel.value = String(res.tools[t].line);
 }
 
 const fmt = v => (Math.abs(v) < 5e-5 ? 0 : v).toFixed(3);
@@ -149,18 +241,36 @@ function showHud(seg, hover) {
   const ln = res.blockStart[b] + 1;
   const doc = view.state.doc;
   const text = ln <= doc.lines ? doc.line(ln).text.trim() : '';
-  const e = (res.segStart[seg] + res.segLen[seg] - 1) * 3;
-  const kind = ['FMAX', 'Přímka', 'Oblouk', 'Cyklus'][res.segKind[seg]];
-  const tool = res.tools[res.segTool[seg]];
-  const f = res.segFeed[seg];
-  el.innerHTML = '';
-  const t = document.createElement('div'); t.className = 'hud-code'; t.textContent = text.length > 90 ? text.slice(0, 90) + '…' : text;
-  const i = document.createElement('div'); i.className = 'hud-info';
-  i.textContent = `ř. ${ln} · ${kind} · X ${fmt(res.pts[e])}  Y ${fmt(res.pts[e + 1])}  Z ${fmt(res.pts[e + 2])}` +
-    (f > 0 ? ` · F${Math.round(f)}` : '') + (tool ? ` · T${tool.id}` : '') + ` · L ${res.segLength[seg].toFixed(2)}`;
-  el.append(t, i);
+  const kind = ['FMAX', 'přímka', 'oblouk', 'cyklus'][res.segKind[seg]];
+  el.innerHTML = `<div class="hud-code">${esc(text.length > 90 ? text.slice(0, 90) + '…' : text)}</div><div class="hud-info">ř. ${ln} · ${kind} · délka ${res.segLength[seg].toFixed(2)}</div>`;
   el.classList.toggle('hover', !!hover);
   el.hidden = false;
+}
+
+/** Panel souřadnic (jako DRO v Cimco). */
+function updateDro(seg, point, dist) {
+  const set = (id, v) => { $(id).textContent = v; };
+  if (!res || !res.segStart.length) { for (const id of ['x', 'y', 'z', 'ccx', 'ccy', 'r', 'tool', 'feed', 's', 'dist', 'total', 'line']) set('#d-' + id, ''); return; }
+  const n = res.segStart.length;
+  if (seg == null) {
+    seg = pickedBlock >= 0 ? lastSegOf(pickedBlock) : -1;
+    if (seg < 0) seg = n - 1;
+  }
+  if (!point) { const e = (res.segStart[seg] + res.segLen[seg] - 1) * 3; point = [res.pts[e], res.pts[e + 1], res.pts[e + 2]]; }
+  if (dist == null) dist = cum[seg + 1] || 0;
+  set('#d-x', fmt(point[0])); set('#d-y', fmt(point[1])); set('#d-z', fmt(point[2]));
+  const a = res.segArc, k = seg * 4;
+  const isArc = a && !isNaN(a[k + 3]);
+  set('#d-ccx', isArc ? fmt(a[k]) : ''); set('#d-ccy', isArc ? fmt(a[k + 1]) : ''); set('#d-r', isArc ? fmt(a[k + 3]) : '');
+  const t = res.tools[res.segTool[seg]];
+  set('#d-tool', t ? t.id : '–');
+  set('#d-s', t && t.s != null ? String(t.s) : '');
+  const f = res.segFeed[seg];
+  set('#d-feed', res.segKind[seg] === K_RAPID ? 'FMAX' : f > 0 ? String(Math.round(f * 1000) / 1000) : '');
+  set('#d-dist', dist.toFixed(3));
+  set('#d-total', (cum[n] || 0).toFixed(3));
+  const b = res.segBlock[seg];
+  set('#d-line', (res.blockStart[b] + 1) + (res.blockNum[b] >= 0 ? ' / N' + res.blockNum[b] : ''));
 }
 
 // ------------------------------------------------------------------ interpret (Web Worker)
@@ -194,22 +304,29 @@ function onResult(r) {
   buildCum();
   if (pickedBlock >= r.blockStart.length) pickedBlock = -1;
   viewer.setHighlightBlock(pickedBlock);
-  showHud(pickedSeg());
   view.dispatch({ effects: setWarn.of([...new Set(r.warnings.map(w => w.line + 1))]) });
+  fillToolList();
+  afterSelect();
   renderInfo();
   $('#st-parse').textContent = `${r.blockStart.length} bloků · ${n} drah · ${r.ms} ms`;
   const wc = $('#st-warn');
-  wc.textContent = r.warnings.length ? `⚠ ${r.warnings.length}` : '✓';
+  wc.textContent = r.warnings.length ? `⚠ ${r.warnings.length} varování` : '✓ bez varování';
   wc.classList.toggle('bad', r.warnings.length > 0);
-  wc.title = r.warnings.length ? 'Varování interpretu – klikněte pro seznam' : 'Bez varování';
+}
+
+function fillToolList() {
+  const sel = $('#tool-list');
+  sel.innerHTML = res.tools.length
+    ? res.tools.map((t, i) => `<option value="${t.line}">${i + 1}. T${esc(t.id)}${t.s != null ? ' S' + t.s : ''}${t.f != null ? ' F' + t.f : ''} · ř. ${t.line + 1}</option>`).join('')
+    : '<option value="">žádný TOOL CALL</option>';
 }
 
 // ------------------------------------------------------------------ simulace
-let playing = false, simAtEnd = true, cum = new Float64Array(0), simDist = 0, lastT = 0, lastSimBlock = -1;
+let playing = false, simAtEnd = true, cum = new Float64Array(1), simDist = 0, lastT = 0, lastSimBlock = -1;
 function buildCum() {
   const n = res.segStart.length;
   cum = new Float64Array(n + 1);
-  for (let s = 0; s < n; s++) cum[s + 1] = cum[s] + Math.max(res.segLength[s], 1e-6);
+  for (let s = 0; s < n; s++) cum[s + 1] = cum[s] + res.segLength[s];
 }
 function simTo(n, frac) {
   if (!res) return;
@@ -219,20 +336,26 @@ function simTo(n, frac) {
   simAtEnd = n >= max && !frac;
   viewer.simFrac = frac || 0;
   viewer.setSim(simAtEnd ? -1 : n);
+  if (!max) return;
+  if (simAtEnd) { updateDro(max - 1); return; }
   const s = Math.min(n, max - 1);
-  if (s >= 0) {
-    const b = res.segBlock[s];
-    if (b !== lastSimBlock && !simAtEnd) { lastSimBlock = b; selectBlock(b, false); showHud(s); }
-  }
+  const b = res.segBlock[s];
+  if (b !== lastSimBlock) { lastSimBlock = b; selectBlock(b, false); }
+  if (frac) {
+    const part = viewer.partial(s, frac);
+    updateDro(s, part[part.length - 1], cum[s] + res.segLength[s] * frac);
+  } else updateDro(n > 0 ? n - 1 : 0, n > 0 ? null : startPoint(), n > 0 ? cum[n] : 0);
 }
+const startPoint = () => { const e = res.segStart[0] * 3; return [res.pts[e], res.pts[e + 1], res.pts[e + 2]]; };
+function setPlayIcon() { const b = $('#b-play'); b.innerHTML = svg(playing ? 'pause' : 'play'); b.classList.toggle('on', playing); }
 function play() {
   if (!res || !res.segStart.length) return;
   if (simAtEnd) { simDist = 0; simTo(0); }
-  playing = true; $('#b-play').classList.add('on'); $('#b-play').innerHTML = ICON.pause;
+  playing = true; setPlayIcon();
   lastT = performance.now();
   requestAnimationFrame(tick);
 }
-function pause() { playing = false; $('#b-play').classList.remove('on'); $('#b-play').innerHTML = ICON.play; }
+function pause() { playing = false; setPlayIcon(); }
 function tick(t) {
   if (!playing || !res) return;
   const dt = Math.min(0.1, (t - lastT) / 1000); lastT = t;
@@ -241,9 +364,15 @@ function tick(t) {
   if (simDist >= total) { simTo(res.segStart.length); pause(); return; }
   let lo = 0, hi = cum.length - 1;
   while (lo < hi - 1) { const m = (lo + hi) >> 1; if (cum[m] <= simDist) lo = m; else hi = m; }
-  const frac = (simDist - cum[lo]) / (cum[lo + 1] - cum[lo]);
+  const frac = cum[lo + 1] > cum[lo] ? (simDist - cum[lo]) / (cum[lo + 1] - cum[lo]) : 0;
   simTo(lo, frac);
   requestAnimationFrame(tick);
+}
+function simStep(d) {
+  pause();
+  const n = Math.max(0, Math.min(res ? res.segStart.length : 0, +$('#sim').value + d));
+  simDist = cum[n] || 0;
+  simTo(n);
 }
 
 // ------------------------------------------------------------------ soubory
@@ -265,15 +394,11 @@ function encode(text, enc) {
   for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); out[i] = c < 128 ? c : (rev1250.get(text[i]) ?? 63); }
   return out;
 }
-function outputBytes() {
-  const text = view.state.doc.toJSON().join(file.eol);
-  return encode(text, file.enc);
-}
+const outputBytes = () => encode(view.state.doc.toJSON().join(file.eol), file.enc);
 
 function loadText(bytes, name, extra = {}) {
   const { text, enc } = decode(bytes);
   file.name = name || 'PROGRAM.H';
-  file.path = extra.path || null;
   file.handle = extra.handle || null;
   file.enc = enc;
   file.eol = /\r\n/.test(text) ? '\r\n' : (/\n/.test(text) ? '\n' : '\r\n');
@@ -339,32 +464,189 @@ async function shareFile() {
 
 function newFile() {
   if (file.dirty && !confirm('Zahodit neuložené změny?')) return;
-  const nl = '\r\n';
   const t = ['0  BEGIN PGM NOVY MM', '1  BLK FORM 0.1 Z  X+0  Y+0  Z-20', '2  BLK FORM 0.2  X+100  Y+100  Z+0',
     '3  TOOL CALL 1 Z S3000 F500', '4  L  Z+100 R0 FMAX M3', '5  L  X+0  Y+0 R0 FMAX', '6  L  Z+2 R0 FMAX',
-    '7  L  Z+100 R0 FMAX M30', '8  END PGM NOVY MM', ''].join(nl);
+    '7  L  Z+100 R0 FMAX M30', '8  END PGM NOVY MM', ''].join('\r\n');
   loadText(new TextEncoder().encode(t), 'NOVY.H');
   setDirty(true);
 }
 
 function setDirty(d) {
   file.dirty = d;
-  window.__klarDirty = d;
   $('#st-file').textContent = file.name + (d ? ' •' : '');
-  $('#st-file').title = file.path || file.name;
+  $('#doc-name').textContent = file.name + (d ? ' *' : '');
+  $('#doc-meta').textContent = (file.enc === 'utf-8' ? 'UTF-8' : 'Win-1250') + ' · ' + (file.eol === '\r\n' ? 'CRLF' : 'LF');
   document.title = (d ? '• ' : '') + file.name + ' – KlarView';
 }
 function autosave() { store.set('autosave', { text: docText(), name: file.name, enc: file.enc, eol: file.eol, dirty: file.dirty }); }
+
+// ------------------------------------------------------------------ nástroje: předchozí / další
+function gotoLine(i) {
+  const doc = view.state.doc;
+  i = Math.max(0, Math.min(doc.lines - 1, i));
+  const line = doc.line(i + 1);
+  view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: 'center' }) });
+}
+function jumpTool(dir) {
+  const lines = view.state.doc.toJSON();
+  const calls = toolCallLines(lines);
+  if (!calls.length) { toast('Program neobsahuje TOOL CALL'); return; }
+  const cur = cursorLine();
+  const target = dir > 0 ? calls.find(c => c > cur) : [...calls].reverse().find(c => c < cur);
+  if (target == null) { toast(dir > 0 ? 'Už je poslední nástroj' : 'Už je první nástroj'); return; }
+  pause();
+  gotoLine(target);
+  toast(`${calls.indexOf(target) + 1}/${calls.length}  ${describeToolCall(lines[target])}`);
+}
+
+// ------------------------------------------------------------------ hledání / nahrazení
+function openFind() { view.focus(); openSearchPanel(view); }
+function openReplace() {
+  if (searchPanelOpen(view.state)) { const r = view.dom.querySelector('.kv-find [name="replace"]'); if (r) { r.focus(); r.select(); } return; }
+  wantReplace = true;
+  openSearchPanel(view);
+}
+
+/** Rozsah pro hromadné operace. lines=true → celé řádky. */
+function scopeRange(scope, lines) {
+  const doc = view.state.doc;
+  const sel = view.state.selection.main;
+  if (scope === 'sel') {
+    if (sel.empty) { toast('Nejdřív označte text v editoru', true); return null; }
+    if (!lines) return { from: sel.from, to: sel.to, line: doc.lineAt(sel.from).number - 1 };
+    const a = doc.lineAt(sel.from), b = doc.lineAt(sel.to);
+    return { from: a.from, to: b.to, line: a.number - 1 };
+  }
+  if (scope === 'tool') {
+    const [f, t] = toolRange(doc.toJSON(), cursorLine());
+    return { from: doc.line(f + 1).from, to: doc.line(t + 1).to, line: f };
+  }
+  return { from: 0, to: doc.length, line: 0 };
+}
+const radio = name => (document.querySelector(`input[name="${name}"]:checked`) || {}).value || 'all';
+
+// --- hromadné nahrazení
+function renderBulkRows() {
+  const box = $('#bulk-rows');
+  box.innerHTML = '';
+  settings.bulkRows.forEach((r, i) => {
+    const row = document.createElement('div');
+    row.className = 'pair';
+    row.innerHTML = `<input placeholder="hledat" value="${esc(r.find)}" data-k="find" aria-label="Hledat ${i + 1}" spellcheck="false" autocomplete="off">
+      <span class="arrow">→</span>
+      <input placeholder="nahradit" value="${esc(r.replace)}" data-k="replace" aria-label="Nahradit ${i + 1}" spellcheck="false" autocomplete="off">
+      <span class="cnt"></span><button type="button" title="Odebrat řádek" aria-label="Odebrat řádek">✕</button>`;
+    row.querySelectorAll('input').forEach(inp => inp.addEventListener('input', () => { r[inp.dataset.k] = inp.value; saveSettings(); bulkPreview(); }));
+    row.querySelector('button').onclick = () => { settings.bulkRows.splice(i, 1); if (!settings.bulkRows.length) settings.bulkRows.push({ find: '', replace: '' }); saveSettings(); renderBulkRows(); bulkPreview(); };
+    box.append(row);
+  });
+}
+function bulkOpts() { return { caseSensitive: $('#bulk-case').checked, wholeWord: $('#bulk-word').checked, regexp: $('#bulk-re').checked }; }
+function bulkPreview() {
+  const rg = scopeRange(radio('bulk-scope'), false);
+  const cells = $$('#bulk-rows .cnt');
+  if (!rg) { cells.forEach(c => (c.textContent = '')); $('#bulk-sum').textContent = ''; return null; }
+  const text = view.state.sliceDoc(rg.from, rg.to);
+  const r = replaceInText(text, settings.bulkRows, bulkOpts());
+  r.counts.forEach((n, i) => { const c = cells[i]; if (!c) return; c.textContent = n < 0 ? 'chyba' : settings.bulkRows[i].find ? n + '×' : ''; c.classList.toggle('bad', n < 0); });
+  const sum = r.counts.reduce((a, b) => a + Math.max(0, b), 0);
+  $('#bulk-sum').textContent = `Celkem ${sum} náhrad`;
+  return { rg, r, sum };
+}
+function openBulk(find, replace) {
+  if (find) {
+    const empty = settings.bulkRows.find(r => !r.find);
+    if (empty) { empty.find = find; empty.replace = replace || ''; } else settings.bulkRows.push({ find, replace: replace || '' });
+  }
+  Object.assign(settings.bulkOpts, {});
+  $('#bulk-case').checked = !!settings.bulkOpts.caseSensitive;
+  $('#bulk-word').checked = !!settings.bulkOpts.wholeWord;
+  $('#bulk-re').checked = !!settings.bulkOpts.regexp;
+  renderBulkRows();
+  $('#dlg-bulk').showModal();
+  bulkPreview();
+}
+function bindBulk() {
+  $('#bulk-add').onclick = () => { settings.bulkRows.push({ find: '', replace: '' }); saveSettings(); renderBulkRows(); $$('#bulk-rows input[data-k="find"]').pop().focus(); };
+  for (const id of ['#bulk-case', '#bulk-word', '#bulk-re']) $(id).addEventListener('change', () => { settings.bulkOpts = bulkOpts(); saveSettings(); bulkPreview(); });
+  $$('input[name="bulk-scope"]').forEach(r => r.addEventListener('change', bulkPreview));
+  $('#bulk-preview').onclick = bulkPreview;
+  $('#bulk-apply').onclick = () => {
+    const p = bulkPreview();
+    if (!p) return;
+    if (!p.sum) { toast('Nic k nahrazení'); return; }
+    view.dispatch({ changes: { from: p.rg.from, to: p.rg.to, insert: p.r.text }, userEvent: 'input.replace.all' });
+    $('#dlg-bulk').close();
+    toast(`Hromadně nahrazeno ${p.sum}× (Ctrl+Z vrátí)`);
+  };
+}
+
+// --- úprava hodnot
+function valParams() {
+  return {
+    addr: $('#val-addr').value.trim().toUpperCase(), op: $('#val-op').value, value: parseFloat(String($('#val-num').value).replace(',', '.')),
+    includeInc: $('#val-inc').checked, skipBlkForm: $('#val-blk').checked,
+  };
+}
+function valPreview() {
+  const p = valParams();
+  settings.valOpts = { addr: p.addr, op: p.op, num: p.value };
+  saveSettings();
+  const rg = scopeRange(radio('val-scope'), true);
+  const box = $('#val-preview');
+  if (!rg || !p.addr || !isFinite(p.value)) { box.innerHTML = ''; $('#val-sum').textContent = ''; return null; }
+  const text = view.state.sliceDoc(rg.from, rg.to);
+  const r = editValues(text, { ...p, lineOffset: rg.line });
+  $('#val-sum').textContent = r.count ? `Změní se ${r.count} hodnot` : 'Žádná hodnota ke změně';
+  box.innerHTML = r.samples.map(s => `ř. ${s.line + 1}:\n  <span class="del">${esc(s.before)}</span>\n  <span class="ins">${esc(s.after)}</span>`).join('\n') + (r.count > r.samples.length ? `\n… a dalších ${r.count - r.samples.length}` : '');
+  return { rg, r };
+}
+function openValues() {
+  const o = settings.valOpts;
+  $('#val-addr').value = o.addr || 'F'; $('#val-op').value = o.op || 'mul'; $('#val-num').value = o.num ?? 1;
+  $('#dlg-values').showModal();
+  valPreview();
+}
+function bindValues() {
+  for (const id of ['#val-addr', '#val-op', '#val-num', '#val-inc', '#val-blk']) $(id).addEventListener('input', valPreview);
+  $$('input[name="val-scope"]').forEach(r => r.addEventListener('change', valPreview));
+  $('#val-apply').onclick = () => {
+    const p = valPreview();
+    if (!p || !p.r.count) { toast('Žádná hodnota ke změně'); return; }
+    view.dispatch({ changes: { from: p.rg.from, to: p.rg.to, insert: p.r.text }, userEvent: 'input.edit.values' });
+    $('#dlg-values').close();
+    toast(`Upraveno ${p.r.count} hodnot (Ctrl+Z vrátí)`);
+  };
+}
+
+// --- přejít na
+function openGoto() { const i = $('#goto-in'); i.value = ''; $('#dlg-goto').showModal(); i.focus(); }
+function bindGoto() {
+  $('#goto-form').addEventListener('submit', e => {
+    if (e.submitter && e.submitter.value === 'cancel') return;
+    const v = $('#goto-in').value.trim();
+    let m = /^N\s*(\d+)$/i.exec(v);
+    if (m && res) {
+      const n = +m[1];
+      const b = res.blockNum.indexOf(n);
+      if (b < 0) { e.preventDefault(); toast('Blok N' + n + ' nenalezen', true); return; }
+      setTimeout(() => selectBlock(b, true));
+      return;
+    }
+    m = /^\d+$/.exec(v);
+    if (m) { setTimeout(() => { gotoLine(+v - 1); view.focus(); }); return; }
+    e.preventDefault(); toast('Zadejte číslo řádku nebo N + číslo bloku', true);
+  });
+}
 
 // ------------------------------------------------------------------ info panel
 function renderInfo() {
   if (!res) return;
   const r = res;
   const el = $('#info-body');
-  const t = (min) => { const m = Math.floor(min), s = Math.round((min - m) * 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min ${s} s`; };
+  const t = min => { const m = Math.floor(min), s = Math.round((min - m) * 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min ${s} s`; };
   const pb = r.pathBounds;
   const ok = isFinite(pb.min[0]);
-  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   el.innerHTML = `
     <section><h3>Program</h3>
       <dl><dt>Název</dt><dd>${esc(r.pgmName || '–')}</dd><dt>Jednotky</dt><dd>${r.units}</dd>
@@ -387,9 +669,7 @@ function renderInfo() {
       ${r.warnings.length ? `<ul class="warns">${r.warnings.map(w => `<li data-line="${w.line}"><b>ř. ${w.line + 1}</b> ${esc(w.msg)}</li>`).join('')}</ul>` : '<p>Program byl interpretován bez varování.</p>'}
     </section>
     <section><h3>Nastavení</h3>
-      <label class="row"><span>Barvy drah</span><select id="set-color"><option value="type">podle typu pohybu</option><option value="tool">podle nástroje</option></select></label>
-      <label class="row"><span>Zobrazit FMAX</span><input type="checkbox" id="set-rapid"></label>
-      <label class="row"><span>Zobrazit polotovar</span><input type="checkbox" id="set-stock"></label>
+      <label class="row"><span>Motiv</span><select id="set-theme"><option value="light">světlý (Cimco)</option><option value="dark">tmavý</option></select></label>
       <label class="row"><span>Jeden prst v náhledu</span><select id="set-finger"><option value="rotate">otáčí</option><option value="pan">posouvá</option></select></label>
       <label class="row"><span>Rychloposuv [mm/min]</span><input type="number" id="set-rr" min="100" step="500"></label>
       <label class="row"><span>Velikost písma</span><input type="number" id="set-font" min="9" max="28"></label>
@@ -397,22 +677,18 @@ function renderInfo() {
       <label class="row"><span>Konce řádků</span><select id="set-eol"><option value="\r\n">CRLF (Windows)</option><option value="\n">LF</option></select></label>
     </section>
     <p class="muted">KlarView ${VERSION} · Heidenhain Klartext, 3 osy. Zobrazení je orientační – vždy ověřte simulací na stroji.</p>`;
-  const bind = (id, prop, apply, kind = 'value') => {
-    const e = $(id); e[kind] = kind === 'checked' ? !!settings[prop] : settings[prop];
-    e.addEventListener('change', () => { settings[prop] = kind === 'checked' ? e.checked : (e.type === 'number' ? +e.value : e.value); store.set('settings', settings); apply && apply(); });
+  const bind = (id, prop, apply) => {
+    const e = $(id); e.value = settings[prop];
+    e.addEventListener('change', () => { settings[prop] = e.type === 'number' ? +e.value : e.value; saveSettings(); apply && apply(); });
   };
-  bind('#set-color', 'colorMode', () => viewer.setColorMode(settings.colorMode));
-  bind('#set-rapid', 'showRapid', () => { viewer.showRapid = settings.showRapid; viewer.redraw(); }, 'checked');
-  bind('#set-stock', 'showStock', () => { viewer.showStock = settings.showStock; viewer.redraw(); }, 'checked');
   bind('#set-finger', 'oneFinger', () => { viewer.oneFinger = settings.oneFinger; });
   bind('#set-rr', 'rapidRate', runParse);
   bind('#set-font', 'font', applyFont);
+  const th = $('#set-theme'); th.value = theme; th.onchange = () => applyTheme(th.value);
   const enc = $('#set-enc'); enc.value = file.enc; enc.onchange = () => { file.enc = enc.value; setDirty(true); };
   const eol = $('#set-eol'); eol.value = file.eol; eol.onchange = () => { file.eol = eol.value; setDirty(true); };
   el.querySelectorAll('[data-line]').forEach(li => li.addEventListener('click', () => {
-    const ln = +li.dataset.line;
-    const b = res.lineToBlock[ln];
-    selectBlock(b, true);
+    selectBlock(res.lineToBlock[+li.dataset.line], true);
     if (matchMedia('(max-width: 900px)').matches) toggleInfo(false);
   }));
 }
@@ -422,50 +698,80 @@ function toggleInfo(force) {
   const a = $('#info');
   const show = force ?? a.hidden;
   a.hidden = !show;
-  $('#b-info').classList.toggle('on', show);
 }
 function applyFont() { document.documentElement.style.setProperty('--ed-font', settings.font + 'px'); view.requestMeasure(); }
 
-// ------------------------------------------------------------------ toolbar
-const ICON = {
-  open: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H7.5a2 2 0 0 0-1.9 1.4L3 19z"/><path d="M5.6 11.4A2 2 0 0 1 7.5 10H22l-2.6 8.6a2 2 0 0 1-1.9 1.4H3z"/></svg>',
-  save: '<svg viewBox="0 0 24 24"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7 3v6h9V3M7 21v-7h10v7" fill="none"/></svg>',
-  play: '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>',
-  pause: '<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>',
-};
+// ------------------------------------------------------------------ motiv
+function applyTheme(t) {
+  theme = t === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = theme;
+  store.set('theme', theme);
+  view.dispatch({ effects: themeComp.reconfigure(editorTheme(theme === 'dark')) });
+  viewer.refreshColors();
+  document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#10151e' : '#f3f4f6';
+  for (const b of $$('[data-cmd="theme"]')) { b.dataset.icon = theme === 'dark' ? 'theme' : 'themeDark'; b.innerHTML = svg(b.dataset.icon); }
+}
 
-function bindToolbar() {
-  const on = (id, fn) => $(id).addEventListener('click', fn);
-  on('#b-new', newFile);
-  on('#b-open', openFile);
-  on('#b-save', () => saveFile(false));
-  on('#b-saveas', () => saveFile(true));
-  on('#b-share', shareFile);
-  on('#b-undo', () => undo(view));
-  on('#b-redo', () => redo(view));
-  on('#b-find', () => { openSearchPanel(view); });
-  on('#b-renum', () => {
+// ------------------------------------------------------------------ ribbon a příkazy
+const COMMANDS = {
+  new: newFile, open: openFile, save: () => saveFile(false), saveas: () => saveFile(true), share: shareFile,
+  info: () => toggleInfo(),
+  undo: () => undo(view), redo: () => redo(view),
+  find: openFind, replace: openReplace, bulk: () => openBulk(), goto: openGoto,
+  toolPrev: () => jumpTool(-1), toolNext: () => jumpTool(1),
+  fontDown: () => { settings.font = Math.max(9, settings.font - 1); saveSettings(); applyFont(); },
+  fontUp: () => { settings.font = Math.min(28, settings.font + 1); saveSettings(); applyFont(); },
+  renum: () => {
     const cur = docText();
-    const nt = renumber(cur.replace(/\r\n/g, '\n'), 0);
+    const nt = renumber(cur, 0);
     if (nt !== cur) { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: nt } }); toast('Bloky přečíslovány'); }
     else toast('Číslování je v pořádku');
+  },
+  values: openValues,
+  'view-iso': () => viewer.setView('iso'), 'view-top': () => viewer.setView('top'), 'view-front': () => viewer.setView('front'), 'view-right': () => viewer.setView('right'),
+  fit: () => viewer.fit(),
+  toggleRapid: () => { settings.showRapid = !settings.showRapid; viewer.showRapid = settings.showRapid; viewer.redraw(); },
+  toggleStock: () => { settings.showStock = !settings.showStock; viewer.showStock = settings.showStock; viewer.redraw(); },
+  toggleColors: () => { settings.colorMode = settings.colorMode === 'tool' ? 'type' : 'tool'; viewer.setColorMode(settings.colorMode); },
+  toggleFocus: () => { settings.focusTool = !settings.focusTool; afterSelect(); },
+  theme: () => applyTheme(theme === 'dark' ? 'light' : 'dark'),
+  simStart: () => { pause(); simDist = 0; simTo(0); },
+  simEnd: () => { pause(); simTo(res ? res.segStart.length : 0); },
+  simPrev: () => simStep(-1), simNext: () => simStep(1),
+  simPlay: () => (playing ? pause() : play()),
+};
+function refreshToggles() {
+  const st = { toggleRapid: settings.showRapid, toggleStock: settings.showStock, toggleColors: settings.colorMode === 'tool', toggleFocus: settings.focusTool };
+  for (const b of $$('button.toggle')) b.classList.toggle('on', !!st[b.dataset.cmd]);
+}
+function selectTab(t, fromClick) {
+  const rib = $('#ribbon');
+  if (fromClick && settings.tab === t) rib.classList.toggle('collapsed');
+  else rib.classList.remove('collapsed');
+  settings.tab = t; saveSettings();
+  for (const b of $$('.tab')) { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }
+  for (const p of $$('.rpanel')) p.classList.toggle('on', p.dataset.panel === t);
+}
+function bindRibbon() {
+  paintIcons();
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-cmd]');
+    if (!b) return;
+    const f = COMMANDS[b.dataset.cmd];
+    if (f) { f(); refreshToggles(); }
   });
-  document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => viewer.setView(b.dataset.view)));
-  on('#b-fit', () => viewer.fit());
-  on('#b-info', () => toggleInfo());
-  on('#info-close', () => toggleInfo(false));
-  on('#st-warn', () => toggleInfo(true));
-  on('#b-play', () => (playing ? pause() : play()));
-  on('#b-start', () => { pause(); simDist = 0; simTo(0); });
-  on('#b-end', () => { pause(); simTo(res ? res.segStart.length : 0); });
-  on('#b-prev', () => { pause(); const n = +$('#sim').value; simTo(n - 1); simDist = cum[Math.max(0, n - 1)] || 0; });
-  on('#b-next', () => { pause(); const n = +$('#sim').value; simTo(n + 1); simDist = cum[Math.min(cum.length - 1, n + 1)] || 0; });
+  for (const b of $$('.tab')) b.addEventListener('click', () => selectTab(b.dataset.tab, true));
+  selectTab(settings.tab || 'edit');
+  refreshToggles();
+  $('#tool-list').addEventListener('change', e => { if (e.target.value !== '') { pause(); gotoLine(+e.target.value); view.focus(); } });
+  $('#info-close').onclick = () => toggleInfo(false);
+  $('#st-warn').onclick = () => toggleInfo(true);
   $('#sim').addEventListener('input', e => { pause(); const n = +e.target.value; simDist = cum[n] || 0; simTo(n); });
   const sp = $('#sim-speed');
   sp.value = String(settings.simSpeed);
-  sp.addEventListener('change', () => { settings.simSpeed = +sp.value; store.set('settings', settings); });
-  $('#b-play').innerHTML = ICON.play;
-  if (!navigator.canShare) $('#b-share').hidden = true;
+  sp.addEventListener('change', () => { settings.simSpeed = +sp.value; saveSettings(); });
+  if (!navigator.canShare) $$('.share-btn').forEach(b => (b.hidden = true));
+  setPlayIcon();
 }
 
 // ------------------------------------------------------------------ rozdělení plochy
@@ -478,11 +784,11 @@ function bindSplit() {
     const rect = main.getBoundingClientRect();
     const portrait = getComputedStyle(main).flexDirection.startsWith('column');
     const move = ev => {
-      let p = portrait ? ((rect.bottom - ev.clientY) / rect.height) * 100 : ((ev.clientX - rect.left) / rect.width) * 100;
+      const p = portrait ? ((rect.bottom - ev.clientY) / rect.height) * 100 : ((ev.clientX - rect.left) / rect.width) * 100;
       settings.split = Math.max(15, Math.min(85, p));
       apply();
     };
-    const up = () => { div.removeEventListener('pointermove', move); div.removeEventListener('pointerup', up); store.set('settings', settings); };
+    const up = () => { div.removeEventListener('pointermove', move); div.removeEventListener('pointerup', up); saveSettings(); };
     div.addEventListener('pointermove', move);
     div.addEventListener('pointerup', up);
   });
@@ -496,9 +802,12 @@ function toast(msg, bad) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 3200);
 }
 function updateCursorStatus() {
-  const h = view.state.selection.main.head;
-  const l = view.state.doc.lineAt(h);
-  $('#st-pos').textContent = `ř. ${l.number}, sl. ${h - l.from + 1}`;
+  const st = view.state;
+  const h = st.selection.main.head;
+  const l = st.doc.lineAt(h);
+  $('#st-pos').textContent = `Ř. ${l.number}/${st.doc.lines}, Sl. ${h - l.from + 1}`;
+  const bytes = st.doc.length + (st.doc.lines - 1) * (file.eol.length - 1);
+  $('#st-size').textContent = bytes.toLocaleString('cs-CZ') + ' B';
 }
 
 document.addEventListener('dragover', e => { e.preventDefault(); });
@@ -510,15 +819,28 @@ document.addEventListener('drop', async e => {
 window.addEventListener('beforeunload', e => { if (file.dirty) { autosave(); e.preventDefault(); e.returnValue = ''; } });
 document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(); });
 document.addEventListener('keydown', e => {
-  if (e.target.closest && e.target.closest('.cm-editor, input, select, textarea')) return;
-  if (e.key === ' ') { e.preventDefault(); playing ? pause() : play(); }
-  else if (e.key === 'f' || e.key === 'F') viewer.fit();
+  if (e.target.closest && e.target.closest('.cm-editor, input, select, textarea, dialog')) return;
+  const mod = e.ctrlKey || e.metaKey;
+  const k = e.key.toLowerCase();
+  if (mod && k === 's') { e.preventDefault(); saveFile(e.shiftKey); }
+  else if (mod && k === 'o') { e.preventDefault(); openFile(); }
+  else if (mod && k === 'f') { e.preventDefault(); openFind(); }
+  else if (mod && k === 'h') { e.preventDefault(); e.shiftKey ? openBulk() : openReplace(); }
+  else if (mod && k === 'g') { e.preventDefault(); openGoto(); }
+  else if (e.altKey && e.key === 'PageDown') { e.preventDefault(); jumpTool(1); }
+  else if (e.altKey && e.key === 'PageUp') { e.preventDefault(); jumpTool(-1); }
+  else if (e.key === ' ') { e.preventDefault(); playing ? pause() : play(); }
+  else if (k === 'f' && !mod) viewer.fit();
 });
 
 // ------------------------------------------------------------------ start
-bindToolbar();
+bindRibbon();
 bindSplit();
+bindBulk();
+bindValues();
+bindGoto();
 applyFont();
+applyTheme(theme);
 $('#ver').textContent = VERSION;
 (() => {
   const a = store.get('autosave', null);
@@ -530,4 +852,3 @@ $('#ver').textContent = VERSION;
   }
   loadText(new TextEncoder().encode(DEMO), 'DEMO.H');
 })();
-void K_RAPID; void K_LINE; void K_ARC; void K_CYCLE;

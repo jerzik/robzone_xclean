@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "node build.mjs --dev",
     "build": "node build.mjs",
-    "test": "node test/parser.test.mjs"
+    "test": "node test/parser.test.mjs && node test/nctools.test.mjs"
   },
   "devDependencies": {
     "@codemirror/commands": "^6.11.2",

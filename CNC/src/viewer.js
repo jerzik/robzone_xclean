@@ -10,7 +10,14 @@ export const VIEWS = {
   left: [90, 90],
   back: [180, 90],
 };
-const KIND_COLOR = { [K_RAPID]: '#ff4d4d', [K_LINE]: '#4fb3ff', [K_ARC]: '#4ade80', [K_CYCLE]: '#e879f9' };
+// barvy převzaté z CSS proměnných aktuálního motivu (--vw-*)
+const COLOR_KEYS = ['bg1', 'bg2', 'rapid', 'line', 'arc', 'cycle', 'hl', 'hlGlow', 'hover', 'future', 'dim', 'stock', 'stockFill', 'tool', 'toolTip'];
+function readColors() {
+  const cs = getComputedStyle(document.documentElement);
+  const o = {};
+  for (const k of COLOR_KEYS) o[k] = cs.getPropertyValue('--vw-' + k.replace(/[A-Z]/g, c => '-' + c.toLowerCase())).trim() || '#888';
+  return o;
+}
 const TOOL_COLORS = ['#4fb3ff', '#4ade80', '#fbbf24', '#f472b6', '#a78bfa', '#2dd4bf', '#fb923c', '#a3e635', '#60a5fa', '#f87171'];
 
 export class Viewer {
@@ -33,6 +40,8 @@ export class Viewer {
     this.showFuture = true;
     this.oneFinger = 'rotate';
     this.simFrac = 0;
+    this.focusTool = -1;
+    this.col = readColors();
     this.userView = false;
     this.proj = new Float32Array(0);
     this.projDirty = true;
@@ -58,6 +67,9 @@ export class Viewer {
   setSim(n) { this.sim = n; this.redraw(); }
   setHighlightBlock(b) { if (b !== this.hlBlock) { this.hlBlock = b; this.redraw(); } }
   setColorMode(m) { this.colorMode = m; this.redraw(); }
+  refreshColors() { this.col = readColors(); this.redraw(); }
+  setFocusTool(t) { if (t !== this.focusTool) { this.focusTool = t; this.redraw(); } }
+  kindColor(k) { const c = this.col; return k === K_RAPID ? c.rapid : k === K_ARC ? c.arc : k === K_CYCLE ? c.cycle : c.line; }
   setView(name) {
     const v = VIEWS[name]; if (!v) return;
     this.yaw = v[0] * DEG; this.tilt = v[1] * DEG; this.projDirty = true; this.fit();
@@ -131,8 +143,9 @@ export class Viewer {
     const { ctx, W, H } = this;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, getCss('--view-bg1', '#1b2230'));
-    g.addColorStop(1, getCss('--view-bg2', '#0d1118'));
+    const C = this.col;
+    g.addColorStop(0, C.bg1);
+    g.addColorStop(1, C.bg2);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
     const d = this.data;
@@ -153,7 +166,7 @@ export class Viewer {
         if (!this.showRapid && d.segKind[s] === K_RAPID) continue;
         this.pathSeg(s);
       }
-      ctx.strokeStyle = 'rgba(150,160,175,0.22)'; ctx.lineWidth = 1; ctx.setLineDash([]); ctx.stroke();
+      ctx.strokeStyle = C.future; ctx.lineWidth = 1; ctx.setLineDash([]); ctx.stroke();
     }
 
     // skupiny podle barvy
@@ -162,7 +175,8 @@ export class Viewer {
       const k = d.segKind[s];
       if (k === K_RAPID && !this.showRapid) continue;
       let key;
-      if (k === K_RAPID) key = 'r';
+      if (this.focusTool >= 0 && d.segTool[s] !== this.focusTool) key = 'd';
+      else if (k === K_RAPID) key = 'r';
       else if (this.colorMode === 'tool') key = 't' + (d.segTool[s] + 1) % TOOL_COLORS.length;
       else key = 'k' + k;
       let arr = groups.get(key);
@@ -172,10 +186,11 @@ export class Viewer {
     for (const [key, arr] of groups) {
       ctx.beginPath();
       for (const s of arr) this.pathSeg(s);
-      if (key === 'r') { ctx.strokeStyle = KIND_COLOR[K_RAPID]; ctx.setLineDash([5, 4]); ctx.lineWidth = 1; ctx.globalAlpha = 0.85; }
+      if (key === 'd') { ctx.strokeStyle = C.dim; ctx.setLineDash([]); ctx.lineWidth = 1; ctx.globalAlpha = 1; }
+      else if (key === 'r') { ctx.strokeStyle = C.rapid; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.1; ctx.globalAlpha = 0.9; }
       else {
-        ctx.setLineDash([]); ctx.lineWidth = 1.6; ctx.globalAlpha = 1;
-        ctx.strokeStyle = key[0] === 't' ? TOOL_COLORS[+key.slice(1)] : KIND_COLOR[+key.slice(1)];
+        ctx.setLineDash([]); ctx.lineWidth = 1.5; ctx.globalAlpha = 1;
+        ctx.strokeStyle = key[0] === 't' ? TOOL_COLORS[+key.slice(1)] : this.kindColor(+key.slice(1));
       }
       ctx.stroke();
     }
@@ -187,9 +202,9 @@ export class Viewer {
       let any = false;
       for (let s = 0; s < nSeg; s++) if (d.segBlock[s] === this.hlBlock) { this.pathSeg(s); any = true; }
       if (any) {
-        ctx.strokeStyle = 'rgba(255,230,0,0.35)'; ctx.lineWidth = 8; ctx.stroke();
-        ctx.strokeStyle = '#ffe600'; ctx.lineWidth = 2.6; ctx.stroke();
-        ctx.fillStyle = '#ffe600';
+        ctx.strokeStyle = C.hlGlow; ctx.lineWidth = 8; ctx.stroke();
+        ctx.strokeStyle = C.hl; ctx.lineWidth = 2.6; ctx.stroke();
+        ctx.fillStyle = C.hl;
         for (let s = 0; s < nSeg; s++) if (d.segBlock[s] === this.hlBlock) {
           const e = (d.segStart[s] + d.segLen[s] - 1) * 2;
           ctx.beginPath(); ctx.arc(pr[e], pr[e + 1], 3.5, 0, 7); ctx.fill();
@@ -198,7 +213,7 @@ export class Viewer {
     }
     if (this.hoverSeg >= 0 && this.hoverSeg < nSeg) {
       ctx.beginPath(); this.pathSeg(this.hoverSeg);
-      ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.strokeStyle = C.hover; ctx.lineWidth = 2; ctx.stroke();
     }
 
     // nástroj na konci simulace (včetně rozpracovaného segmentu)
@@ -209,7 +224,7 @@ export class Viewer {
         ctx.beginPath();
         part.forEach((q, i) => { const sc = this.toScreen(q[0], q[1], q[2]); i ? ctx.lineTo(sc[0], sc[1]) : ctx.moveTo(sc[0], sc[1]); });
         const k = d.segKind[simEnd];
-        ctx.strokeStyle = k === K_RAPID ? KIND_COLOR[K_RAPID] : (this.colorMode === 'tool' ? TOOL_COLORS[(d.segTool[simEnd] + 1) % TOOL_COLORS.length] : KIND_COLOR[k]);
+        ctx.strokeStyle = k === K_RAPID ? C.rapid : (this.colorMode === 'tool' ? TOOL_COLORS[(d.segTool[simEnd] + 1) % TOOL_COLORS.length] : this.kindColor(k));
         ctx.setLineDash(k === K_RAPID ? [5, 4] : []); ctx.lineWidth = k === K_RAPID ? 1 : 1.6; ctx.stroke(); ctx.setLineDash([]);
         tp = part[part.length - 1];
       } else if (simEnd > 0) {
@@ -255,8 +270,8 @@ export class Viewer {
 
   drawStock(st) {
     const ctx = this.ctx;
-    ctx.strokeStyle = 'rgba(200,210,225,0.35)'; ctx.lineWidth = 1; ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(160,175,195,0.06)';
+    ctx.strokeStyle = this.col.stock; ctx.lineWidth = 1; ctx.setLineDash([]);
+    ctx.fillStyle = this.col.stockFill;
     if (st.type === 'cyl') {
       const ax = { X: [1, 2, 0], Y: [2, 0, 1], Z: [0, 1, 2] }[st.axis];
       for (const c of [st.min[ax[2]], st.max[ax[2]]]) for (const r of [st.r, st.ri].filter(Boolean)) {
@@ -317,11 +332,11 @@ export class Viewer {
     const ctx = this.ctx;
     const p = this.toScreen(x, y, z);
     const up = this.axisDirs(46)[2];
-    ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 7; ctx.globalAlpha = 0.35;
+    ctx.strokeStyle = this.col.tool; ctx.lineWidth = 7; ctx.globalAlpha = 0.35;
     ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0] + up[0], p[1] + up[1]); ctx.stroke();
     ctx.globalAlpha = 1; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0] + up[0], p[1] + up[1]); ctx.stroke();
-    ctx.fillStyle = '#ffe600'; ctx.beginPath(); ctx.arc(p[0], p[1], 4, 0, 7); ctx.fill();
+    ctx.fillStyle = this.col.toolTip; ctx.beginPath(); ctx.arc(p[0], p[1], 4, 0, 7); ctx.fill();
   }
 
   // ------------------------------------------------------------ výběr
@@ -429,9 +444,4 @@ export class Viewer {
     this.panX = mx - this.W / 2 - rx * ns; this.panY = my - this.H / 2 - ry * ns;
     this.projDirty = true; this.redraw();
   }
-}
-
-function getCss(name, def) {
-  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return v || def;
 }

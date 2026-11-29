@@ -1,60 +1,140 @@
 <!doctype html>
-<html lang="cs">
+<html lang="cs" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#121722">
+<meta name="theme-color" content="#f3f4f6">
 <title>KlarView</title>
 <link rel="icon" href="__ICON__">
+<script>try { var t = localStorage.getItem('klarview.theme'); if (t) document.documentElement.dataset.theme = JSON.parse(t); } catch (e) {}</script>
 <style>/*__CSS__*/</style>
 </head>
 <body>
-<header id="toolbar" role="toolbar">
-  <div class="brand"><span class="logo"></span><b>KlarView</b><small id="ver"></small></div>
-  <div class="grp">
-    <button id="b-new" title="Nový program"><svg viewBox="0 0 24 24"><path d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="none"/><path d="M14 2v6h6M12 11v6M9 14h6" fill="none"/></svg><span>Nový</span></button>
-    <button id="b-open" title="Otevřít (Ctrl+O)"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v2" fill="none"/><path d="M3 7v11a2 2 0 0 0 2 2h12.5a2 2 0 0 0 1.9-1.4L22 11H7.5a2 2 0 0 0-1.9 1.4L3 19" fill="none"/></svg><span>Otevřít</span></button>
-    <button id="b-save" title="Uložit (Ctrl+S)"><svg viewBox="0 0 24 24"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="none"/><path d="M7 3v5h8V3M7 21v-7h10v7" fill="none"/></svg><span>Uložit</span></button>
-    <button id="b-saveas" title="Uložit jako (Ctrl+Shift+S)"><svg viewBox="0 0 24 24"><path d="M5 3h11l5 5v4M3 5v14a2 2 0 0 0 2 2h6" fill="none"/><path d="M7 3v5h8V3M15 21l6-6-2-2-6 6v2z" fill="none"/></svg><span>Jako…</span></button>
-    <button id="b-share" title="Sdílet / odeslat soubor"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3" fill="none"/><circle cx="6" cy="12" r="3" fill="none"/><circle cx="18" cy="19" r="3" fill="none"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" fill="none"/></svg><span>Sdílet</span></button>
-  </div>
-  <div class="grp">
-    <button id="b-undo" title="Zpět (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5" fill="none"/><path d="M4 9h11a5 5 0 0 1 0 10h-3" fill="none"/></svg></button>
-    <button id="b-redo" title="Znovu (Ctrl+Y)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5" fill="none"/><path d="M20 9H9a5 5 0 0 0 0 10h3" fill="none"/></svg></button>
-    <button id="b-find" title="Hledat / nahradit (Ctrl+F)"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none"/><path d="M21 21l-5-5" fill="none"/></svg></button>
-    <button id="b-renum" title="Přečíslovat bloky"><svg viewBox="0 0 24 24"><path d="M4 6h2v5M4 11h4M5 15.5a1.5 1.5 0 0 1 3 .5c0 1.5-3 2-3 4h3M12 7h8M12 12h8M12 17h8" fill="none"/></svg><span>Čísla</span></button>
-  </div>
-  <div class="grp views">
-    <button data-view="iso" title="Izometrie">ISO</button>
-    <button data-view="top" title="Shora (XY)">XY</button>
-    <button data-view="front" title="Zepředu (XZ)">XZ</button>
-    <button data-view="right" title="Zprava (YZ)">YZ</button>
-    <button id="b-fit" title="Celý program (F, dvojklik)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none"/></svg></button>
-  </div>
-  <div class="grp right">
-    <button id="b-info" title="Informace, nástroje, varování, nastavení"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none"/><path d="M12 11v6M12 7.5v.5" fill="none"/></svg><span>Info</span></button>
+<header id="ribbon">
+  <nav id="tabs" role="tablist">
+    <button class="tab file" data-tab="file" role="tab">Soubor</button>
+    <button class="tab" data-tab="edit" role="tab">Editor</button>
+    <button class="tab" data-tab="nc" role="tab">NC funkce</button>
+    <button class="tab" data-tab="plot" role="tab">Backplot</button>
+    <span class="spacer"></span>
+    <button class="qa" data-cmd="toolPrev" data-icon="toolPrev" title="Předchozí nástroj (Alt+PgUp)"></button>
+    <button class="qa" data-cmd="toolNext" data-icon="toolNext" title="Další nástroj (Alt+PgDn)"></button>
+    <button class="qa" data-cmd="find" data-icon="find" title="Hledat (Ctrl+F)"></button>
+    <button class="qa" data-cmd="theme" data-icon="theme" title="Světlý / tmavý motiv"></button>
+    <button class="qa" data-cmd="info" data-icon="info" title="Informace o programu"></button>
+    <span class="brand" title="KlarView"><span class="logo"></span>KlarView <small id="ver"></small></span>
+  </nav>
+  <div id="panels">
+    <div class="rpanel" data-panel="file">
+      <div class="rgroup"><div class="rbtns">
+        <button data-cmd="new" data-icon="new" title="Nový program">Nový</button>
+        <button data-cmd="open" data-icon="open" title="Otevřít (Ctrl+O)">Otevřít</button>
+        <button data-cmd="save" data-icon="save" title="Uložit (Ctrl+S)">Uložit</button>
+        <button data-cmd="saveas" data-icon="saveas" title="Uložit jako (Ctrl+Shift+S)">Uložit jako</button>
+        <button data-cmd="share" data-icon="share" title="Sdílet / odeslat soubor" class="share-btn">Sdílet</button>
+      </div><div class="rcap">Soubor</div></div>
+      <div class="rgroup"><div class="rbtns">
+        <button data-cmd="info" data-icon="info" title="Nástroje, rozměry, čas, varování, nastavení">Informace</button>
+      </div><div class="rcap">Program</div></div>
+    </div>
+    <div class="rpanel" data-panel="edit">
+      <div class="rgroup"><div class="rbtns">
+        <button data-cmd="undo" data-icon="undo" title="Zpět (Ctrl+Z)">Zpět</button>
+        <button data-cmd="redo" data-icon="redo" title="Znovu (Ctrl+Y)">Znovu</button>
+      </div><div class="rcap">Úpravy</div></div>
+      <div class="rgroup"><div class="rbtns">
+        <button data-cmd="find" data-icon="find" title="Hledat (Ctrl+F)">Hledat</button>
+        <button data-cmd="replace" data-icon="replace" title="Nahradit (Ctrl+H)">Nahradit</button>
+        <button data-cmd="bulk" data-icon="bulk" title="Hromadné nahrazení (Ctrl+Shift+H)">Hromadně</button>
+        <button data-cmd="goto" data-icon="goto" title="Přejít na řádek / blok (Ctrl+G)">Přejít</button>
+      </div><div class="rcap">Hledání</div></div>
+      <div class="rgroup"><div class="rbtns">
+        <button data-cmd="toolPrev" data-icon="toolPrev" title="Předchozí TOOL CALL (Alt+PgUp)">Předchozí</button>
+        <button data-cmd="toolNext" data-icon="toolNext" title="Další TOOL CALL (Alt+PgDn)">Další</button>
+      </div><div class="rcap">Nástroj</div></div>
+      <div class="rgroup"><div class="rbtns">
+        <button data-cmd="fontDown" data-icon="fontDown" title="Menší písmo">Menší</button>
+        <button data-cmd="fontUp" data-icon="fontUp" title="Větší písmo">Větší</button>
+      </div><div class="rcap">Písmo</div></div>
+    </div>
+    <div class="rpanel" data-panel="nc">
+      <div class="rgroup"><div class="rbtns">
+        <button data-cmd="renum" data-icon="renum" title="Přečíslovat bloky od 0">Přečíslovat</button>
+      </div><div class="rcap">Bloky</div></div>
+      <div class="rgroup"><div class="rbtns">
+        <button data-cmd="values" data-icon="values" title="Hromadná úprava hodnot X/Y/Z/F/S/Q…">Úprava hodnot</button>
+        <button data-cmd="bulk" data-icon="bulk" title="Hromadné nahrazení textu">Hromadné nahrazení</button>
+      </div><div class="rcap">Hromadné úpravy</div></div>
+      <div class="rgroup"><div class="rbtns">
+        <button data-cmd="toolPrev" data-icon="toolPrev" title="Předchozí TOOL CALL (Alt+PgUp)">Předchozí</button>
+        <button data-cmd="toolNext" data-icon="toolNext" title="Další TOOL CALL (Alt+PgDn)">Další</button>
+        <label class="rsel" title="Skok na nástroj"><select id="tool-list" aria-label="Seznam nástrojů"></select><span>Seznam</span></label>
+      </div><div class="rcap">Nástroje</div></div>
+    </div>
+    <div class="rpanel" data-panel="plot">
+      <div class="rgroup"><div class="rbtns">
+        <button data-cmd="view-iso" data-icon="iso" title="Izometrie">ISO</button>
+        <button data-cmd="view-top" data-icon="top" title="Shora (XY)">Shora</button>
+        <button data-cmd="view-front" data-icon="front" title="Zepředu (XZ)">Zepředu</button>
+        <button data-cmd="view-right" data-icon="right" title="Zprava (YZ)">Zprava</button>
+        <button data-cmd="fit" data-icon="fit" title="Celý program (F, dvojklik)">Vejít</button>
+      </div><div class="rcap">Pohled</div></div>
+      <div class="rgroup"><div class="rbtns">
+        <button data-cmd="toggleRapid" data-icon="rapid" class="toggle" title="Zobrazit rychloposuvy FMAX">FMAX</button>
+        <button data-cmd="toggleStock" data-icon="stock" class="toggle" title="Zobrazit polotovar BLK FORM">Polotovar</button>
+        <button data-cmd="toggleColors" data-icon="colors" class="toggle" title="Barvy drah podle nástroje">Dle nástroje</button>
+        <button data-cmd="toggleFocus" data-icon="focus" class="toggle" title="Zvýraznit jen nástroj na kurzoru">Jen nástroj</button>
+      </div><div class="rcap">Zobrazení</div></div>
+      <div class="rgroup"><div class="rbtns">
+        <button data-cmd="toolPrev" data-icon="toolPrev" title="Předchozí nástroj">Předchozí</button>
+        <button data-cmd="toolNext" data-icon="toolNext" title="Další nástroj">Další</button>
+      </div><div class="rcap">Nástroj</div></div>
+    </div>
   </div>
 </header>
 
 <main id="main">
-  <section id="editorPane" aria-label="Editor NC programu"><div id="editor"></div></section>
+  <section id="editorPane" aria-label="Editor NC programu">
+    <div id="doctab"><span class="doc"><span class="doc-ico">H</span><span id="doc-name"></span></span><span id="doc-meta"></span></div>
+    <div id="editor"></div>
+  </section>
   <div id="divider" role="separator" aria-label="Změnit rozdělení"></div>
   <section id="viewPane" aria-label="Náhled dráhy">
-    <canvas id="view"></canvas>
-    <div id="legend">
-      <span><i class="lg rapid"></i>FMAX</span><span><i class="lg line"></i>posuv</span><span><i class="lg arc"></i>oblouk</span><span><i class="lg cyc"></i>cyklus</span>
+    <div id="canvasWrap">
+      <canvas id="view"></canvas>
+      <div id="legend">
+        <span><i class="lg rapid"></i>FMAX</span><span><i class="lg line"></i>posuv</span><span><i class="lg arc"></i>oblouk</span><span><i class="lg cyc"></i>cyklus</span>
+      </div>
+      <div id="hud" hidden></div>
     </div>
-    <div id="hud" hidden></div>
-    <div id="simbar">
-      <button id="b-start" title="Na začátek"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5l-10 7 10 7z"/></svg></button>
-      <button id="b-prev" title="O krok zpět"><svg viewBox="0 0 24 24"><path d="M16 5l-9 7 9 7z"/></svg></button>
-      <button id="b-play" title="Simulace (mezerník)"></button>
-      <button id="b-next" title="O krok vpřed"><svg viewBox="0 0 24 24"><path d="M8 5l9 7-9 7z"/></svg></button>
-      <button id="b-end" title="Na konec"><svg viewBox="0 0 24 24"><path d="M18 5v14M5 5l10 7-10 7z"/></svg></button>
-      <input id="sim" type="range" min="0" max="0" value="0" aria-label="Poloha simulace">
-      <select id="sim-speed" title="Rychlost simulace">
-        <option value="0.25">¼×</option><option value="0.5">½×</option><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option>
-      </select>
+    <div id="dro">
+      <div class="dro-grid">
+        <label class="ax">X</label><output id="d-x" class="ax"></output>
+        <label>CC X</label><output id="d-ccx" class="opt"></output>
+        <label>Nástroj</label><output id="d-tool"></output>
+        <label>Dráha</label><output id="d-dist" class="opt"></output>
+        <label class="ax">Y</label><output id="d-y" class="ax"></output>
+        <label>CC Y</label><output id="d-ccy" class="opt"></output>
+        <label>Posuv</label><output id="d-feed"></output>
+        <label>Celkem</label><output id="d-total" class="opt"></output>
+        <label class="ax">Z</label><output id="d-z" class="ax"></output>
+        <label>R</label><output id="d-r" class="opt"></output>
+        <label>Otáčky</label><output id="d-s" class="opt"></output>
+        <label>Řádek</label><output id="d-line"></output>
+      </div>
+      <div id="simbar">
+        <input id="sim" type="range" min="0" max="0" value="0" aria-label="Poloha simulace">
+        <div class="simbtns">
+          <button data-cmd="simStart" data-icon="start" title="Na začátek"></button>
+          <button data-cmd="simPrev" data-icon="stepPrev" title="O krok zpět"></button>
+          <button id="b-play" data-cmd="simPlay" data-icon="play" title="Simulace (mezerník)"></button>
+          <button data-cmd="simNext" data-icon="stepNext" title="O krok vpřed"></button>
+          <button data-cmd="simEnd" data-icon="end" title="Na konec"></button>
+          <select id="sim-speed" title="Rychlost simulace" aria-label="Rychlost simulace">
+            <option value="0.25">¼×</option><option value="0.5">½×</option><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option>
+          </select>
+        </div>
+      </div>
     </div>
   </section>
 </main>
@@ -64,9 +144,81 @@
   <div id="info-body"></div>
 </aside>
 
+<dialog id="dlg-bulk" class="dlg">
+  <form method="dialog">
+    <h2>Hromadné nahrazení</h2>
+    <p class="muted">Dvojice se provedou postupně shora dolů jako jeden krok (Zpět vrátí vše).</p>
+    <div class="pairs" id="bulk-rows"></div>
+    <button type="button" id="bulk-add" class="lnk">+ Přidat řádek</button>
+    <div class="opts">
+      <label><input type="checkbox" id="bulk-case"> Rozlišovat Aa</label>
+      <label><input type="checkbox" id="bulk-word"> Celá slova</label>
+      <label><input type="checkbox" id="bulk-re"> Regulární výraz</label>
+    </div>
+    <div class="scope" role="radiogroup" aria-label="Rozsah">
+      <span>Rozsah:</span>
+      <label><input type="radio" name="bulk-scope" value="all" checked> celý program</label>
+      <label><input type="radio" name="bulk-scope" value="sel"> výběr</label>
+      <label><input type="radio" name="bulk-scope" value="tool"> aktuální nástroj</label>
+    </div>
+    <div class="dlg-foot">
+      <span id="bulk-sum" class="muted"></span>
+      <button type="button" id="bulk-preview">Náhled</button>
+      <button type="button" id="bulk-apply" class="primary">Nahradit vše</button>
+      <button value="cancel">Zavřít</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-values" class="dlg">
+  <form method="dialog">
+    <h2>Úprava hodnot</h2>
+    <p class="muted">Hromadně změní číselnou hodnotu adresy – např. posun X o +10, posuvy F ×1,2, otáčky S = 8000.</p>
+    <div class="grid2">
+      <label>Adresa
+        <input id="val-addr" list="val-addr-list" value="F" autocomplete="off" spellcheck="false">
+        <datalist id="val-addr-list"><option value="X"><option value="Y"><option value="Z"><option value="F"><option value="S"><option value="PA"><option value="PR"><option value="R"><option value="Q200"></datalist>
+      </label>
+      <label>Operace
+        <select id="val-op"><option value="add">přičíst (+)</option><option value="mul">násobit (×)</option><option value="set">nastavit (=)</option></select>
+      </label>
+      <label>Hodnota
+        <input id="val-num" type="number" step="any" value="0" inputmode="decimal">
+      </label>
+    </div>
+    <div class="opts">
+      <label><input type="checkbox" id="val-inc"> i přírůstkové IX/IY/IZ (jen násobení)</label>
+      <label><input type="checkbox" id="val-blk" checked> vynechat BLK FORM</label>
+    </div>
+    <div class="scope" role="radiogroup" aria-label="Rozsah">
+      <span>Rozsah:</span>
+      <label><input type="radio" name="val-scope" value="all" checked> celý program</label>
+      <label><input type="radio" name="val-scope" value="sel"> výběr</label>
+      <label><input type="radio" name="val-scope" value="tool"> aktuální nástroj</label>
+    </div>
+    <div id="val-preview" class="preview"></div>
+    <div class="dlg-foot">
+      <span id="val-sum" class="muted"></span>
+      <button type="button" id="val-apply" class="primary">Provést</button>
+      <button value="cancel">Zavřít</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-goto" class="dlg small">
+  <form method="dialog" id="goto-form">
+    <h2>Přejít na</h2>
+    <label>Řádek, nebo číslo bloku s N (např. 120 nebo N45)
+      <input id="goto-in" autocomplete="off" inputmode="text">
+    </label>
+    <div class="dlg-foot"><button value="ok" class="primary">Přejít</button><button value="cancel" formnovalidate>Zrušit</button></div>
+  </form>
+</dialog>
+
 <footer id="status">
   <span id="st-file"></span>
   <span id="st-pos"></span>
+  <span id="st-size"></span>
   <span id="st-parse"></span>
   <button id="st-warn"></button>
 </footer>

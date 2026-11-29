@@ -165,7 +165,7 @@ export function interpret(text, opts = {}) {
 
   // výstup
   const pts = [];
-  const segStart = [], segLen = [], segKind = [], segBlock = [], segTool = [], segFeed = [];
+  const segStart = [], segLen = [], segKind = [], segBlock = [], segTool = [], segFeed = [], segArc = [];
   const warnings = [];
   const warnKeys = new Set();
   const tools = [];
@@ -234,6 +234,7 @@ export function interpret(text, opts = {}) {
     segStart.push(pts.length / 3); segLen.push(flat.length / 3); segKind.push(kind);
     segBlock.push(curBlock); segTool.push(curTool);
     segFeed.push(kind === K_RAPID ? -1 : (feedMode === '' && feed ? feed : 0));
+    segArc.push(NaN, NaN, NaN, NaN);
     for (let i = 0; i < flat.length; i++) pts.push(flat[i]);
     return segStart.length - 1;
   }
@@ -312,7 +313,8 @@ export function interpret(text, opts = {}) {
         const v = norm(add(mul(a, 1 - s), mul(b, s)));
         flat.push(C[0] + v[0] * r, C[1] + v[1] * r, C[2] + v[2] * r);
       }
-      addSeg(contourMode ? K_CYCLE : K_ARC, flat);
+      const si = addSeg(contourMode ? K_CYCLE : K_ARC, flat);
+      if (si >= 0) { segArc[si * 4] = C[0]; segArc[si * 4 + 1] = C[1]; segArc[si * 4 + 2] = C[2]; segArc[si * 4 + 3] = r; }
     } else {
       addSeg(kind === K_RAPID ? K_LINE : kind, [...T1, ...T2]);
     }
@@ -348,6 +350,11 @@ export function interpret(text, opts = {}) {
         flat.push(w[0], w[1], w[2]);
       }
       lastSeg = addSeg(contourMode ? K_CYCLE : (kind === K_RAPID ? K_RAPID : K_ARC), flat);
+      if (lastSeg >= 0) {
+        const cp = [0, 0, 0]; cp[ia] = ca; cp[ib] = cb; cp[ic] = ppos[ic];
+        const cw = toWorld(cp);
+        segArc[lastSeg * 4] = cw[0]; segArc[lastSeg * 4 + 1] = cw[1]; segArc[lastSeg * 4 + 2] = cw[2]; segArc[lastSeg * 4 + 3] = r1 * scaleF();
+      }
     }
     const ae = a0 + sweep;
     lastTan = sweep > 0 ? [-Math.sin(ae), Math.cos(ae)] : [Math.sin(ae), -Math.cos(ae)];
@@ -1140,6 +1147,7 @@ export function interpret(text, opts = {}) {
     segBlock: Int32Array.from(segBlock),
     segTool: Int16Array.from(segTool),
     segFeed: Float32Array.from(segFeed),
+    segArc: Float32Array.from(segArc),
     segLength,
     tools, stock, warnings, bounds, pathBounds, stats, units, pgmName,
     ms: Date.now() - tStart,
