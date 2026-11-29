@@ -50,7 +50,9 @@
       "artifactName": "KlarView-${version}-portable.exe"
     }
   },
-  "dependencies": {
+  "devDependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
     "@capacitor/core": "^8.6.3",
     "@capacitor/filesystem": "^8.1.6",
     "@capacitor/share": "^8.0.3",
@@ -59,14 +61,11 @@
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
-    "@lezer/highlight": "^1.2.5"
-  },
-  "devDependencies": {
-    "@capacitor/android": "^8.6.3",
-    "@capacitor/cli": "^8.6.3",
+    "@lezer/highlight": "^1.2.5",
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2"
   },
-  "type": "module"
+  "type": "module",
+  "author": "KlarView"
 }
