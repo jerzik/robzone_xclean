@@ -1,0 +1,76 @@
+# TNC Link – Android náhrada TNCremo pro RS-232 přes ESP WiFi
+
+Android aplikace pro přenos NC programů mezi telefonem a řízením **Heidenhain TNC**.
+Připojuje se na zadanou **IP adresu ESP** (WiFi ↔ RS-232 most / „virtuální sériový port“),
+případně přímo na ethernetové rozhraní řízení.
+
+```
+ Telefon (TNC Link) ──WiFi/TCP──▶ ESP8266/ESP32 ──UART──▶ MAX3232 ──RS-232──▶ TNC
+                     IP:23                              (V.24 / DB25 / DB9)
+```
+
+## Režimy
+
+| Režim | Kdy použít | Nastavení TNC | Funkce |
+|---|---|---|---|
+| **Text (EXT / ME / FE)** | RS-232 přes ESP, všechna řízení | rozhraní `EXT1`/`EXT2` (nebo ME/FE), stejný baud/formát jako ESP | Odeslat program do TNC, přijmout program z TNC |
+| **LSV-2 sériově přes ESP** (experimentální) | RS-232 přes ESP, správa souborů jako TNCremo | rozhraní `LSV-2` | Výpis adresářů, stažení, nahrání, mazání, nový adresář |
+| **LSV-2 Ethernet** | TNC s RJ45 (iTNC 530, TNC 320/620/640, TNC7) | síť, port 19000 | Totéž jako výše, přímo přes síť |
+
+### Text (EXT/ME) – doporučený režim pro ESP
+
+* **Odeslání do TNC:** na TNC ve správě souborů spusťte načtení z externího zařízení,
+  v aplikaci klepněte na soubor → *Odeslat do TNC*. Aplikace čeká na `DC1` (XON) z řízení,
+  pošle program (konce řádků CR LF), respektuje `DC3`/`DC1` (XON/XOFF) a na konci pošle `ETX`.
+* **Příjem z TNC:** v aplikaci *Přijmout z TNC*, na TNC spusťte výstup programu.
+  Aplikace pošle `DC1`, odpovídá na `NUL` handshake (ME emulace) a ukládá až do `ETX`
+  (nebo po nastavené době nečinnosti). Název souboru se odvodí z `0 BEGIN PGM xxx MM` → `xxx.H`,
+  resp. `%xxx G71` → `xxx.I`.
+* Vše je nastavitelné u profilu stroje: čekání na DC1, XON/XOFF, ETX, konce řádků,
+  prodleva mezi řádky (pro řízení bez handshaku), timeouty.
+
+### LSV-2
+
+* Ethernetová varianta (rámec `[délka uint32][příkaz 4 znaky][data]`) a sada příkazů
+  (`A_LG`, `R_VR`, `R_PR`, `C_CC`, `R_DI`, `C_DC`, `R_DR`, `R_FI`, `R_FL`, `C_FL`, `S_FL`,
+  `T_FD`, `C_FD`, `C_DM`, `C_DD` …) odpovídají otevřené implementaci
+  [pyLSV2](https://github.com/drunsinn/pyLSV2).
+* **Sériová varianta je experimentální.** Heidenhain bajtový popis sériového LSV-2 nezveřejňuje;
+  implementace vychází z DIN 66019 (`ENQ` → `DLE 0`, `DLE STX … DLE ETX BCC` → `DLE 1`/`NAK`,
+  `EOT`, zdvojování `DLE`). Pokud spojení nenaváže, zkuste v profilu jiný režim BCC a pošlete si
+  záznam ze záložky **Log** (tlačítko sdílet) – podle něj se dá protokol doladit.
+
+## Ovládání
+
+* **Stroje** – profily (název, IP, port, protokol, parametry přenosu). Výchozí `192.168.4.1:23`.
+* **Soubory** – nahoře složka v telefonu (vyberete systémovým dialogem, např. `Download/NC`),
+  dole řízení. Klepnutím na soubor: odeslat / náhled / smazat.
+* **Log** – monitor provozu (ASCII se jmény řídicích znaků nebo HEX) a terminál pro ruční
+  odeslání (`\r`, `\n`, `\x11`, `<DC1>`, `<ETX>` …). Hodí se pro oživení ESP a kabelu.
+
+Aplikace váže socket na WiFi síť – funguje i když je telefon připojený na AP ESP bez internetu
+(Android by jinak posílal data přes mobilní data). Během spojení nezhasíná displej.
+
+## ESP most
+
+Funguje s libovolným transparentním mostem TCP ↔ UART (ESP-Link, ser2net, USR-WIFI232 …).
+V `esp_bridge/tnc_wifi_bridge/` je jednoduchý firmware pro ESP8266/ESP32 (Arduino):
+WiFi klient s fallbackem na vlastní AP `TNC-Bridge`, TCP port 23, UART dle `BAUD`/`SERIAL_CFG`,
+na ESP32 volitelně RTS/CTS. **Mezi ESP (3,3 V) a TNC (±12 V) vždy převodník MAX3232.**
+
+Typická nastavení UART: `9600 7E2` (EXT/ME na starších TNC), `19200`–`115200 8N1` (LSV-2).
+Baud rate a formát na ESP se musí shodovat s nastavením rozhraní na TNC.
+
+## Sestavení
+
+```bash
+cd tnc_link_android
+./gradlew assembleRelease          # APK: app/build/outputs/apk/release/app-release.apk
+./gradlew testDebugUnitTest        # testy protokolů proti emulovanému TNC
+```
+
+Vyžaduje JDK 17+ a Android SDK (platforma 35). Release build je pro jednoduchost podepsán
+debug klíčem – pro trvalou instalaci a aktualizace si vytvořte vlastní keystore.
+Hotové APK je v `release/`.
+
+Android 8.0+ (minSdk 26).
