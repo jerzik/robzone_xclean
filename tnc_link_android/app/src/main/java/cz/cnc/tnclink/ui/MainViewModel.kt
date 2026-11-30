@@ -1,6 +1,7 @@
 package cz.cnc.tnclink.ui
 
 import android.app.Application
+import androidx.documentfile.provider.DocumentFile
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -29,6 +30,7 @@ import cz.cnc.tnclink.net.UsbSerialInfo
 import cz.cnc.tnclink.net.UsbSerialLink
 import cz.cnc.tnclink.proto.ControlInfo
 import cz.cnc.tnclink.proto.Lsv2Client
+import cz.cnc.tnclink.proto.Lsv2Exception
 import cz.cnc.tnclink.proto.Lsv2SerialTransport
 import cz.cnc.tnclink.proto.Lsv2TcpTransport
 import cz.cnc.tnclink.proto.RemoteEntry
@@ -345,7 +347,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refreshRemoteLocked()
     }
 
-    fun download(entry: RemoteEntry) = launchIo {
+    fun download(entry: RemoteEntry) = if (entry.isDirectory) downloadMany(listOf(entry)) else launchIo {
         val c = lsv2 ?: return@launchIo
         val f = folder ?: throw IllegalStateException("Nejdřív vyberte složku v telefonu")
         val remote = joinRemote(_ui.value.remotePath, entry.name)
@@ -357,6 +359,83 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         status("Staženo: ${entry.name}")
         refreshLocalLocked()
+    }
+
+    /**
+     * Stáhne vybrané položky z aktuálního adresáře TNC. Adresáře rekurzivně –
+     * v telefonu vznikne stejnojmenná podsložka.
+     */
+    fun downloadMany(entries: List<RemoteEntry>) = launchIo {
+        val c = lsv2 ?: return@launchIo
+        val f = folder ?: throw IllegalStateException("Nejdřív vyberte složku v telefonu")
+        val cwd = _ui.value.remotePath
+        val failed = mutableListOf<String>()
+        var count = 0
+        try {
+            for (e in entries) count += downloadEntry(c, f, f.rootDir, cwd, e, failed)
+        } finally {
+            if (cwd.isNotEmpty()) runCatching { c.changeDirectory(cwd) }
+        }
+        status("Staženo souborů: $count" + if (failed.isNotEmpty()) " · nepodařilo se: ${failed.joinToString(", ")}" else "")
+        refreshLocalLocked()
+    }
+
+    private fun downloadEntry(
+        c: Lsv2Client, f: LocalFolder, dir: DocumentFile, remoteDir: String, e: RemoteEntry, failed: MutableList<String>,
+    ): Int {
+        if (e.isDirectory) {
+            if (!c.tryEnterDirectory(remoteDir, e.name)) {
+                failed += e.name; return 0
+            }
+            val path = runCatching { c.currentDirectory() }.getOrDefault("")
+                .ifEmpty { joinRemote(remoteDir, e.name) + "\\" }
+            val children = c.listDirectory().filter { it.name != "." && it.name != ".." && !it.isHidden }
+            val sub = f.subdir(dir, e.name)
+            var n = 0
+            for (ch in children) n += downloadEntry(c, f, sub, path, ch, failed)
+            c.changeDirectory(remoteDir)
+            return n
+        }
+        val remote = joinRemote(remoteDir, e.name)
+        status("Stahuji $remote…")
+        return try {
+            f.create(e.name, dir).use { out ->
+                c.downloadFile(remote, out) { n ->
+                    if (e.size > 0) _ui.update { it.copy(progress = (n.toFloat() / e.size).coerceIn(0f, 1f)) }
+                }
+            }
+            1
+        } catch (ex: Lsv2Exception) {
+            info("${e.name}: ${ex.message}")
+            failed += e.name
+            0
+        }
+    }
+
+    /** Odešle vybrané soubory z telefonu do aktuálního adresáře TNC. Existující přepíše jen při [overwrite]. */
+    fun uploadMany(entries: List<LocalEntry>, overwrite: Boolean) = launchIo {
+        val c = lsv2 ?: return@launchIo
+        val f = folder ?: return@launchIo
+        val cwd = _ui.value.remotePath
+        val skipped = mutableListOf<String>()
+        var count = 0
+        for ((i, e) in entries.withIndex()) {
+            val remote = joinRemote(cwd, e.name)
+            status("Odesílám ${i + 1}/${entries.size}: ${e.name}…")
+            try {
+                f.open(e.uri).use { input ->
+                    c.uploadFile(input, remote, overwrite) { n ->
+                        if (e.size > 0) _ui.update { it.copy(progress = (n.toFloat() / e.size).coerceIn(0f, 1f)) }
+                    }
+                }
+                count++
+            } catch (ex: Lsv2Exception) {
+                info("${e.name}: ${ex.message}")
+                skipped += e.name
+            }
+        }
+        status("Odesláno souborů: $count" + if (skipped.isNotEmpty()) " · přeskočeno: ${skipped.joinToString(", ")}" else "")
+        refreshRemoteLocked()
     }
 
     fun upload(entry: LocalEntry, overwrite: Boolean) = launchIo {

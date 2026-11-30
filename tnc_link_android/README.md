@@ -66,6 +66,9 @@ případně přímo na ethernetové rozhraní řízení.
   přenosu) a přehled připojených USB převodníků. Výchozí `192.168.4.1:23`.
 * **Soubory** – nahoře složka v telefonu (vyberete systémovým dialogem, např. `Download/NC`),
   dole řízení. Klepnutím na soubor: odeslat / náhled / smazat.
+  **Hromadně:** podržením položky se zapne výběr, ťuknutím přidáte další (ikona „vybrat vše“),
+  pak „Do telefonu“ / „Do TNC“. Adresář z TNC se stáhne celý i s podadresáři do stejnojmenné
+  složky v telefonu (i ikonou stažení u adresáře).
 * **Log** – monitor provozu (ASCII se jmény řídicích znaků nebo HEX) a terminál pro ruční
   odeslání (`\r`, `\n`, `\x11`, `<DC1>`, `<ETX>` …). Hodí se pro oživení ESP a kabelu.
 

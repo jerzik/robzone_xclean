@@ -2,7 +2,9 @@ package cz.cnc.tnclink.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +23,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
@@ -32,6 +36,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -43,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +81,12 @@ fun FilesScreen(vm: MainViewModel, ui: UiState) {
     var mkdir by remember { mutableStateOf(false) }
     var rxName by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    // Hromadný výběr: podržením položky se zapne, ťuknutím se pak přidávají/odebírají další
+    var selRemote by remember { mutableStateOf(setOf<String>()) }
+    var selLocal by remember { mutableStateOf(setOf<String>()) }
+    var askOverwriteMany by remember { mutableStateOf<List<LocalEntry>?>(null) }
+    LaunchedEffect(ui.remotePath) { selRemote = emptySet() }
+    LaunchedEffect(ui.folderName) { selLocal = emptySet() }
 
     Column(Modifier.fillMaxSize()) {
         // ---------- Telefon ----------
@@ -94,9 +106,28 @@ fun FilesScreen(vm: MainViewModel, ui: UiState) {
                 }
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
+                    if (selLocal.isNotEmpty()) item {
+                        SelectionBar(
+                            count = selLocal.size,
+                            onAll = { selLocal = ui.localEntries.map { it.uri.toString() }.toSet() },
+                            onClear = { selLocal = emptySet() },
+                        ) {
+                            Button(onClick = {
+                                val chosen = ui.localEntries.filter { it.uri.toString() in selLocal }
+                                val clash = chosen.any { c -> ui.remoteEntries.any { it.name.equals(c.name, true) } }
+                                if (clash) askOverwriteMany = chosen else vm.uploadMany(chosen, overwrite = false)
+                                selLocal = emptySet()
+                            }, enabled = connected && isLsv2 && !ui.busy) {
+                                Icon(Icons.Default.Upload, null); Spacer(Modifier.width(4.dp)); Text("Do TNC")
+                            }
+                        }
+                    }
                     items(ui.localEntries, key = { it.uri.toString() }) { e ->
+                        val key = e.uri.toString()
                         LocalRow(
                             e, connected = connected && !ui.busy, isLsv2 = isLsv2,
+                            selecting = selLocal.isNotEmpty(), selected = key in selLocal,
+                            onToggle = { selLocal = if (key in selLocal) selLocal - key else selLocal + key },
                             onSend = {
                                 if (isLsv2) {
                                     if (ui.remoteEntries.any { it.name.equals(e.name, true) }) askOverwrite = e
@@ -157,9 +188,25 @@ fun FilesScreen(vm: MainViewModel, ui: UiState) {
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(Modifier.fillMaxSize()) {
+                    if (selRemote.isNotEmpty()) item {
+                        SelectionBar(
+                            count = selRemote.size,
+                            onAll = { selRemote = ui.remoteEntries.map { it.name }.toSet() },
+                            onClear = { selRemote = emptySet() },
+                        ) {
+                            Button(onClick = {
+                                vm.downloadMany(ui.remoteEntries.filter { it.name in selRemote })
+                                selRemote = emptySet()
+                            }, enabled = connected && !ui.busy && ui.folderName != null) {
+                                Icon(Icons.Default.Download, null); Spacer(Modifier.width(4.dp)); Text("Do telefonu")
+                            }
+                        }
+                    }
                     items(ui.remoteEntries, key = { it.name }) { e ->
                         RemoteRow(
                             e, enabled = connected && !ui.busy,
+                            selecting = selRemote.isNotEmpty(), selected = e.name in selRemote,
+                            onToggle = { selRemote = if (e.name in selRemote) selRemote - e.name else selRemote + e.name },
                             onOpen = { onFile -> vm.openRemote(e, onFile) },
                             onDownload = { vm.download(e) },
                             onDelete = { deleteRemote = e },
@@ -197,6 +244,18 @@ fun FilesScreen(vm: MainViewModel, ui: UiState) {
             text = { Text("Přepsat soubor na TNC?") },
             confirmButton = { TextButton(onClick = { vm.upload(e, overwrite = true); askOverwrite = null }) { Text("Přepsat") } },
             dismissButton = { TextButton(onClick = { askOverwrite = null }) { Text("Zrušit") } },
+        )
+    }
+    askOverwriteMany?.let { list ->
+        val existing = list.filter { c -> ui.remoteEntries.any { it.name.equals(c.name, true) } }
+        AlertDialog(
+            onDismissRequest = { askOverwriteMany = null },
+            title = { Text("Na řízení už existuje ${existing.size} z ${list.size} souborů") },
+            text = { Text(existing.joinToString(", ") { it.name }) },
+            confirmButton = { TextButton(onClick = { vm.uploadMany(list, overwrite = true); askOverwriteMany = null }) { Text("Přepsat") } },
+            dismissButton = {
+                TextButton(onClick = { vm.uploadMany(list, overwrite = false); askOverwriteMany = null }) { Text("Přeskočit existující") }
+            },
         )
     }
     deleteRemote?.let { e ->
@@ -241,17 +300,34 @@ private fun sizeText(n: Long): String = when {
 }
 
 @Composable
+private fun SelectionBar(count: Int, onAll: () -> Unit, onClear: () -> Unit, action: @Composable () -> Unit) {
+    Surface(tonalElevation = 6.dp) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClear) { Icon(Icons.Default.Close, "Zrušit výběr") }
+            Text("Vybráno: $count", Modifier.weight(1f))
+            IconButton(onClick = onAll) { Icon(Icons.Default.SelectAll, "Vybrat vše") }
+            action()
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun LocalRow(
     e: LocalEntry, connected: Boolean, isLsv2: Boolean,
+    selecting: Boolean, selected: Boolean, onToggle: () -> Unit,
     onSend: () -> Unit, onPreview: () -> Unit, onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(
-            Modifier.fillMaxWidth().clickable { menu = true }.padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth()
+                .combinedClickable(onClick = { if (selecting) onToggle() else menu = true }, onLongClick = onToggle)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.AutoMirrored.Filled.InsertDriveFile, null)
+            if (selecting) Checkbox(selected, onCheckedChange = null)
+            else Icon(Icons.AutoMirrored.Filled.InsertDriveFile, null)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(e.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${sizeText(e.size)}  ${if (e.modified > 0) dateFmt.format(Date(e.modified)) else ""}",
@@ -268,30 +344,43 @@ private fun LocalRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RemoteRow(
     e: RemoteEntry, enabled: Boolean,
+    selecting: Boolean, selected: Boolean, onToggle: () -> Unit,
     onOpen: (onFile: () -> Unit) -> Unit, onDownload: () -> Unit, onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(
             Modifier.fillMaxWidth()
-                .clickable(enabled = enabled) {
-                    // Složka (nebo položka bez přípony): zkusit C_DC; když to není adresář, ukázat menu souboru
-                    if (e.isDirectory || e.isDrive || !e.name.contains('.')) onOpen { menu = true } else menu = true
-                }
+                .combinedClickable(
+                    enabled = enabled,
+                    onClick = {
+                        when {
+                            selecting -> onToggle()
+                            // Složka (nebo položka bez přípony): zkusit C_DC; když to není adresář, ukázat menu souboru
+                            e.isDirectory || e.isDrive || !e.name.contains('.') -> onOpen { menu = true }
+                            else -> menu = true
+                        }
+                    },
+                    onLongClick = { if (!e.isDrive) onToggle() },
+                )
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(if (e.isDirectory || e.isDrive) Icons.Default.Folder else Icons.AutoMirrored.Filled.InsertDriveFile, null)
+            if (selecting) Checkbox(selected, onCheckedChange = null)
+            else Icon(if (e.isDirectory || e.isDrive) Icons.Default.Folder else Icons.AutoMirrored.Filled.InsertDriveFile, null)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(e.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!e.isDirectory) Text("${sizeText(e.size)}  ${e.dateText}", style = MaterialTheme.typography.bodySmall)
             }
             if (e.isProtected) Icon(Icons.Default.Lock, "Chráněno")
-            if (!e.isDirectory && !e.isDrive) {
-                IconButton(onClick = onDownload, enabled = enabled) { Icon(Icons.Default.Download, "Stáhnout") }
+            if (!e.isDrive && !selecting) {
+                IconButton(onClick = onDownload, enabled = enabled) {
+                    Icon(Icons.Default.Download, if (e.isDirectory) "Stáhnout celý adresář" else "Stáhnout")
+                }
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

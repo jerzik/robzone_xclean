@@ -29,10 +29,18 @@ class LocalFolder(private val context: Context, val rootUri: Uri) {
     fun open(uri: Uri): InputStream =
         context.contentResolver.openInputStream(uri) ?: throw IOException("Soubor nelze otevřít")
 
-    /** Vytvoří (nebo přepíše) soubor [name] v kořeni složky. */
-    fun create(name: String): OutputStream {
-        root.findFile(name)?.delete()
-        val f = root.createFile("application/octet-stream", name) ?: throw IOException("Nelze vytvořit $name")
+    val rootDir: DocumentFile get() = root
+
+    /** Podsložka [name] v [parent] – existující, jinak se vytvoří. */
+    fun subdir(parent: DocumentFile, name: String): DocumentFile =
+        parent.findFile(name)?.takeIf { it.isDirectory }
+            ?: parent.createDirectory(name)
+            ?: throw IOException("Nelze vytvořit složku $name")
+
+    /** Vytvoří (nebo přepíše) soubor [name] ve složce [dir] (výchozí kořen). */
+    fun create(name: String, dir: DocumentFile = root): OutputStream {
+        dir.findFile(name)?.delete()
+        val f = dir.createFile("application/octet-stream", name) ?: throw IOException("Nelze vytvořit $name")
         // Některé poskytovatele přidávají příponu – přejmenujeme zpět
         if (f.name != name) f.renameTo(name)
         return context.contentResolver.openOutputStream(f.uri, "wt") ?: throw IOException("Nelze zapisovat $name")
