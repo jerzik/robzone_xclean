@@ -74,6 +74,17 @@ class ProtocolTest {
     }
 
     @Test
+    fun pathVariantsMatchTncremo() {
+        // TNCremo: z TNC:\\KUBA do kořene posílá C_DC TNC:<NUL>, BCC '{'
+        assertEquals("TNC:\\", Lsv2Client.parentPath("TNC:\\KUBA\\"))
+        assertEquals("TNC:\\A\\", Lsv2Client.parentPath("TNC:\\A\\B"))
+        assertEquals(null, Lsv2Client.parentPath("TNC:\\"))
+        assertEquals(listOf("TNC:", "TNC:\\"), Lsv2Client.pathVariants("TNC:\\"))
+        assertEquals(listOf("TNC:\\KUBA", "TNC:\\KUBA\\"), Lsv2Client.pathVariants("TNC:\\KUBA\\"))
+        assertEquals('{'.code, Lsv2SerialTransport.frame(cstr("C_DCTNC:"), BccMode.DATA_AND_ETX).last().toInt())
+    }
+
+    @Test
     fun oldControlDirectoryAttributes() {
         fun entry(name: String, size: Int, attr: Int): ByteArray {
             val b = ByteArrayOutputStream()
@@ -146,7 +157,7 @@ class ProtocolTest {
                         val p = ByteArray(120); p[98] = 0x04; p[99] = 0x00 // max block 1024
                         send("S_PR", p)
                     }
-                    "C_DC" -> { cwd = arg; send("T_OK") }
+                    "C_DC" -> { cwd = arg.trimEnd('\\') + "\\"; send("T_OK") }
                     "R_DI" -> {
                         val p = ByteArray(164) + cstr(cwd)
                         send("S_DI", p)

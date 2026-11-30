@@ -138,9 +138,22 @@ class Lsv2Client(
         return parseCurrentDirectory(r)
     }
 
+    /**
+     * Změna adresáře na absolutní cestu. TNC 426 chce cestu bez koncového „\“,
+     * kořen jako „TNC:“ (ověřeno odposlechem TNCremo: C_DC TNC:<NUL>). Zkouší proto
+     * nejdřív tvar bez lomítka, pak s lomítkem.
+     */
     @Throws(IOException::class)
     fun changeDirectory(path: String) {
-        expect("C_DC", cstr(path.replace('/', '\\')), "T_OK")
+        var last: Lsv2Exception? = null
+        for (c in pathVariants(path)) {
+            try {
+                expect("C_DC", cstr(c), "T_OK"); return
+            } catch (e: Lsv2Exception) {
+                last = e
+            }
+        }
+        throw last ?: Lsv2Exception("C_DC: prázdná cesta")
     }
 
     /**
@@ -164,15 +177,13 @@ class Lsv2Client(
         return false
     }
 
-    /** O úroveň výš: C_DC ..<NUL> (TNCremo), jinak absolutní cesta rodiče. */
+    /** O úroveň výš: absolutní cesta rodiče (kořen „TNC:“ jako TNCremo), jinak C_DC ..<NUL>. */
     @Throws(IOException::class)
     fun goUp(currentDir: String): Boolean {
-        val r = exchange("C_DC", cstr(".."))
-        if (r?.command == "T_OK") return true
-        val p = currentDir.trimEnd('\\')
-        val idx = p.lastIndexOf('\\')
-        if (idx < 0) return false
-        return tryExpect("C_DC", cstr(p.substring(0, idx + 1)), "T_OK") != null
+        parentPath(currentDir)?.let { parent ->
+            if (runCatching { changeDirectory(parent) }.isSuccess) return true
+        }
+        return tryExpect("C_DC", cstr(".."), "T_OK") != null
     }
 
     /** Obsah aktuálního adresáře. */
@@ -371,6 +382,22 @@ class Lsv2Client(
             val text = String(r, Charsets.ISO_8859_1)
             val m = Regex("[A-Za-z]{2,6}:[\\\\/][\\x20-\\x7E]*").find(text) ?: return ""
             return m.value.trim().replace('/', '\\')
+        }
+
+        /** Varianty zápisu cesty pro C_DC: bez koncového „\“ (kořen „TNC:“), pak s ním. */
+        fun pathVariants(path: String): List<String> {
+            val p = path.replace('/', '\\').trim()
+            val bare = p.trimEnd('\\')
+            if (bare.isEmpty()) return emptyList()
+            return linkedSetOf(bare, "$bare\\").toList()
+        }
+
+        /** Rodič absolutní cesty: TNC:\\KUBA\\ → TNC:\\, TNC:\\A\\B → TNC:\\A\\; kořen → null. */
+        fun parentPath(path: String): String? {
+            val p = path.replace('/', '\\').trimEnd('\\')
+            val idx = p.lastIndexOf('\\')
+            if (idx < 0) return null
+            return p.substring(0, idx + 1)
         }
 
         private val BIN_EXT = listOf(
