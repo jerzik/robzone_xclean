@@ -111,6 +111,27 @@ class Lsv2Client(
         login("FILE")
     }
 
+    /**
+     * C_DC s jedním opakováním: když řízení vrátí T_ER 23 (chybí oprávnění),
+     * znovu se přihlásí jako FILE a příkaz zopakuje.
+     */
+    private fun cd(path: String): Telegram? {
+        val r = exchange("C_DC", cstr(path))
+        if (r != null && r.command == "T_ER" && errorCode(r.payload) == 23) {
+            log("C_DC $path: chybí oprávnění – znovu A_LG FILE")
+            logins.remove("FILE")
+            if (runCatching { login("FILE") }.isSuccess) return exchange("C_DC", cstr(path))
+        }
+        return r
+    }
+
+    private fun cdOk(path: String): Boolean {
+        val r = cd(path) ?: return false
+        if (r.command == "T_OK") return true
+        log("C_DC $path: ${if (r.command == "T_ER" || r.command == "T_BD") errorText(r.payload) else r.command}")
+        return false
+    }
+
     @Throws(IOException::class)
     fun login(name: String, password: String = "") {
         if (name in logins) return
@@ -119,6 +140,7 @@ class Lsv2Client(
         if (password.isNotEmpty()) p.write(cstr(password))
         expect("A_LG", p.toByteArray(), "T_OK")
         logins += name
+        log("A_LG $name: T_OK")
     }
 
     fun logout() {
@@ -145,15 +167,9 @@ class Lsv2Client(
      */
     @Throws(IOException::class)
     fun changeDirectory(path: String) {
-        var last: Lsv2Exception? = null
-        for (c in pathVariants(path)) {
-            try {
-                expect("C_DC", cstr(c), "T_OK"); return
-            } catch (e: Lsv2Exception) {
-                last = e
-            }
-        }
-        throw last ?: Lsv2Exception("C_DC: prázdná cesta")
+        val variants = pathVariants(path)
+        if (variants.isEmpty()) throw Lsv2Exception("C_DC: prázdná cesta")
+        if (variants.none { cdOk(it) }) throw Lsv2Exception("Nelze přejít do $path")
     }
 
     /**
@@ -169,12 +185,7 @@ class Lsv2Client(
             candidates += abs
             candidates += "$abs\\"
         }
-        for (c in candidates) {
-            val r = exchange("C_DC", cstr(c)) ?: continue
-            if (r.command == "T_OK") return true
-            log("C_DC $c: ${if (r.command == "T_ER" || r.command == "T_BD") errorText(r.payload) else r.command}")
-        }
-        return false
+        return candidates.any { cdOk(it) }
     }
 
     /** O úroveň výš: absolutní cesta rodiče (kořen „TNC:“ jako TNCremo), jinak C_DC ..<NUL>. */
@@ -183,7 +194,7 @@ class Lsv2Client(
         parentPath(currentDir)?.let { parent ->
             if (runCatching { changeDirectory(parent) }.isSuccess) return true
         }
-        return tryExpect("C_DC", cstr(".."), "T_OK") != null
+        return cdOk("..")
     }
 
     /** Obsah aktuálního adresáře. */
@@ -455,6 +466,8 @@ class Lsv2Client(
             }
             return got
         }
+
+        fun errorCode(payload: ByteArray): Int = if (payload.size < 2) -1 else payload[1].toInt() and 0xFF
 
         fun errorText(payload: ByteArray): String {
             if (payload.size < 2) return "neznámá chyba"
