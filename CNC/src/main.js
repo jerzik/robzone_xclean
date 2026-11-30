@@ -842,6 +842,7 @@ bindGoto();
 applyFont();
 applyTheme(theme);
 $('#ver').textContent = VERSION;
+if (/(^|\.)jerzik\.cz$/.test(location.hostname)) { const b = $('#brand'); b.href = '/cnc/'; b.title = 'Zpět na jerzik.cz / CNC'; }
 (() => {
   const a = store.get('autosave', null);
   if (a && a.text) {
