@@ -4,12 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#f3f4f6">
-<title>KlarView</title>
+<title>CNC Edit</title>
 <link rel="icon" href="__ICON__">
+
 <script>try { var t = localStorage.getItem('klarview.theme'); if (t) document.documentElement.dataset.theme = JSON.parse(t); } catch (e) {}</script>
 <style>/*__CSS__*/</style>
 </head>
 <body>
+<div id="ce-title"><span class="ce-logo" aria-hidden="true"></span><button type="button" class="ce-qa" data-qa="new" title="Nový program"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg></button><button type="button" class="ce-qa" data-qa="open" title="Otevřít (Ctrl+O)"><svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg></button><button type="button" class="ce-qa" data-qa="save" title="Uložit (Ctrl+S)"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg></button><button type="button" class="ce-qa" data-qa="undo" title="Zpět (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button><button type="button" class="ce-qa" data-qa="redo" title="Znovu (Ctrl+Y)"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button><span id="ce-title-text">CNC Edit</span></div>
 <header id="ribbon">
   <nav id="tabs" role="tablist">
     <button class="tab file" data-tab="file" role="tab">Soubor</button>
@@ -22,7 +24,7 @@
     <button class="qa" data-cmd="find" data-icon="find" title="Hledat (Ctrl+F)"></button>
     <button class="qa" data-cmd="theme" data-icon="theme" title="Světlý / tmavý motiv"></button>
     <button class="qa" data-cmd="info" data-icon="info" title="Informace o programu"></button>
-    <a class="brand" id="brand" title="KlarView"><span class="logo"></span>KlarView <small id="ver"></small></a>
+    <a class="brand" id="brand" title="CNC Edit"><span class="logo"></span>CNC Edit <small id="ver"></small></a>
   </nav>
   <div id="panels">
     <div class="rpanel" data-panel="file">
@@ -72,6 +74,7 @@
       </div><div class="rcap">Nástroje</div></div>
     </div>
     <div class="rpanel" data-panel="plot">
+      <div class="rgroup"><div class="rbtns"><button type="button" id="ce-plotwin" title="Zobrazit / skrýt okno backplotu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 8h18M12 8v12"/><path d="M14.5 17l2-4 1.5 2 1-1.5" /></svg>Okno backplotu</button><button type="button" id="ce-solidanim" title="Solid animace – úběr materiálu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3 3.5 7.5v9L12 21l8.5-4.5v-9z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/><path d="M10 13.5v4l3.5-2z" fill="currentColor"/></svg>Solid animace</button></div><div class="rcap">Okno</div></div>
       <div class="rgroup"><div class="rbtns">
         <button data-cmd="view-iso" data-icon="iso" title="Izometrie">ISO</button>
         <button data-cmd="view-top" data-icon="top" title="Shora (XY)">Shora</button>
@@ -85,6 +88,7 @@
         <button data-cmd="toggleColors" data-icon="colors" class="toggle" title="Barvy drah podle nástroje">Dle nástroje</button>
         <button data-cmd="toggleFocus" data-icon="focus" class="toggle" title="Zvýraznit jen nástroj na kurzoru">Jen nástroj</button>
       </div><div class="rcap">Zobrazení</div></div>
+      <div class="rgroup"><div class="rbtns"><button type="button" id="kvs-toggle" title="3D model s úběrem materiálu (polotovar BLK FORM, průměry nástrojů)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3 3.5 7.5v9L12 21l8.5-4.5v-9z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/><path d="M8 9.8v3.4l4 2.1 4-2.1V9.8" stroke-dasharray="2 1.6"/></svg>Solid model</button><button type="button" id="kvs-tint" title="Obarvit obrobené plochy podle nástroje (jinak šedý materiál)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.6-1.8-.3-1.3.5-2.2 1.8-2.2H18a3 3 0 0 0 3-3c0-5-4-11-9-11z"/><circle cx="7.5" cy="11" r="1.3" fill="currentColor"/><circle cx="10" cy="7" r="1.3" fill="currentColor"/><circle cx="15" cy="7.5" r="1.3" fill="currentColor"/></svg>Barvy nástrojů</button><button type="button" id="kvs-tools" title="Průměry a rádiusy nástrojů pro simulaci"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="9" y="2.5" width="6" height="7" rx="1"/><path d="M9.5 9.5h5v8l-2.5 4-2.5-4z"/><path d="M9.5 12.5l5 2M9.5 15.5l5 2"/></svg>Nástroje Ø</button><label class="rsel" title="Rozlišení modelu"><select id="kvs-res" aria-label="Rozlišení modelu"><option value="40000">hrubé</option><option value="110000">normální</option><option value="260000">jemné</option></select><span>Rozlišení</span></label></div><div class="rcap">Solid</div></div>
       <div class="rgroup"><div class="rbtns">
         <button data-cmd="toolPrev" data-icon="toolPrev" title="Předchozí nástroj">Předchozí</button>
         <button data-cmd="toolNext" data-icon="toolNext" title="Další nástroj">Další</button>
@@ -102,6 +106,7 @@
   <section id="viewPane" aria-label="Náhled dráhy">
     <div id="canvasWrap">
       <canvas id="view"></canvas>
+      <div id="kvs-wrap" hidden><canvas id="kvs-canvas"></canvas><div id="kvs-info"></div></div>
       <div id="legend">
         <span><i class="lg rapid"></i>FMAX</span><span><i class="lg line"></i>posuv</span><span><i class="lg arc"></i>oblouk</span><span><i class="lg cyc"></i>cyklus</span>
       </div>
@@ -215,6 +220,15 @@
   </form>
 </dialog>
 
+<dialog id="dlg-kvs-tools" class="dlg">
+  <form method="dialog">
+    <h2>Nástroje pro simulaci materiálu</h2>
+    <p class="muted">Průměr a rádius břitu se načtou z <code>;TOOL/MILL,D,R,L,0</code>, z <code>TOOL DEF</code> nebo z komentáře u TOOL CALL (např. „FREZA D10“). Tady je můžeš přepsat, uloží se v prohlížeči.</p>
+    <div id="kvs-tool-rows"></div>
+    <div class="dlg-foot"><span id="kvs-tool-sum" class="muted"></span><button type="button" id="kvs-tool-apply" class="primary">Použít</button><button value="cancel">Zavřít</button></div>
+  </form>
+</dialog>
+
 <footer id="status">
   <span id="st-file"></span>
   <span id="st-pos"></span>
@@ -225,5 +239,9 @@
 <div id="toast" hidden></div>
 <input type="file" id="file-input" hidden>
 <script>/*__JS__*/</script>
+<script>/*__THREE__*/</script>
+<script>/*__ORBIT__*/</script>
+<script>/*__SOLID__*/</script>
+<script>/*__CNCEDIT__*/</script>
 </body>
 </html>

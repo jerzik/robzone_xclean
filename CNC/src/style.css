@@ -241,3 +241,48 @@ ul.warns li:hover { background: rgba(245,158,11,.2); }
   .pair { grid-template-columns: 1fr 1fr 40px 26px; }
   .pair .arrow { display: none; }
 }
+
+/* ================================================================ model 3D (simulace materiálu) */
+#kvs-wrap { position: absolute; inset: 0; background: linear-gradient(var(--vw-bg1), var(--vw-bg2)); }
+#kvs-wrap[hidden] { display: none; }
+.rbtns button.kvs-on { background: var(--toggle-on); border-color: var(--toggle-on-bd); }
+#kvs-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#kvs-info { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 4px 6px 4px 10px; border-radius: 6px; background: var(--overlay); color: var(--overlay-fg); font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+#kvs-info .bad { color: #b42318; font-weight: 600; }
+:root[data-theme="dark"] #kvs-info .bad { color: #ff8a80; }
+#kvs-info button { margin-left: 4px; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel2); color: var(--fg); cursor: pointer; font-size: 12px; }
+.kvs-trow { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; align-items: end; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.kvs-tid { display: flex; flex-direction: column; font-weight: 700; color: var(--fg); }
+.kvs-tid i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: baseline; }
+.kvs-tid small { font-weight: 400; color: var(--muted); font-size: 11.5px; }
+#kvs-tool-rows { max-height: 50dvh; overflow: auto; }
+@media (max-width: 760px) { .kvs-trow { grid-template-columns: 1fr 1fr; } .kvs-tid { grid-column: 1 / -1; } }
+
+/* ================================================================ CNC Edit – vzhled ve stylu CIMCO */
+:root, :root[data-theme="light"] { --ribbon: #ffffff; --tabbar: #ffffff; --tab-on: #ffffff; --file-tab: #2b6cc4; --hover: #e1effa; --press: #c4e0f7; --toggle-on: #cde6f7; --toggle-on-bd: #7eb4ea; --status-bg: #2b6cc4; --ce-title: #ffffff; --ce-title-fg: #333; }
+:root[data-theme="dark"] { --ce-title: #10151e; --ce-title-fg: #c5ceda; }
+#ce-title { flex: none; display: flex; align-items: center; gap: 1px; height: 28px; padding: 0 6px; background: var(--ce-title); color: var(--ce-title-fg); position: relative; font-size: 12px; }
+#ce-title .ce-logo { width: 18px; height: 18px; margin-right: 6px; border-radius: 3px; background: linear-gradient(135deg, #d62828 0 50%, #2b6cc4 50%); box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
+#ce-title .ce-qa { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; border: 1px solid transparent; background: none; border-radius: 2px; cursor: pointer; color: inherit; padding: 0; }
+#ce-title .ce-qa svg { width: 16px; height: 16px; }
+#ce-title .ce-qa:hover { background: var(--hover); border-color: var(--toggle-on-bd); }
+#ce-title-text { position: absolute; left: 50%; transform: translateX(-50%); max-width: calc(100% - 300px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+#tabs { border-bottom: 1px solid var(--line); padding: 0 4px; gap: 0; }
+.tab { margin-top: 0; padding: 5px 13px 4px; border-radius: 0; font-size: 12.5px; }
+.tab:hover { background: none; color: var(--accent); }
+.tab.on { font-weight: 400; color: var(--accent); background: var(--tab-on); }
+.tab.file { margin: 0 4px 0 0; border-radius: 0; padding: 5px 16px 4px; font-weight: 400; }
+.tab.file:hover { color: #fff; filter: brightness(1.1); }
+.rpanel { min-height: 82px; padding: 3px 2px 1px; }
+.rgroup { padding: 0 5px; }
+.rcap { font-size: 11px; padding: 1px 0 2px; }
+.rbtns button, .rsel { border-radius: 0; min-width: 48px; padding: 3px 5px; font-size: 11.5px; }
+.rbtns button:hover { border-color: var(--toggle-on-bd); }
+.rbtns button svg { width: 30px; height: 30px; }
+#doctab { background: var(--panel); padding: 2px 4px 0; }
+.doc { border-radius: 0; background: var(--file-tab); color: #fff; border-color: var(--file-tab); padding: 2px 10px; }
+.doc-ico { background: #fff; color: var(--file-tab); }
+#ce-clock { margin-left: 8px; font-variant-numeric: tabular-nums; }
+body.ce-noplot #viewPane, body.ce-noplot #divider { display: none; }
+body.ce-noplot #editorPane { flex: 1 1 auto; }
+@media (max-width: 760px) { #ce-title .ce-qa:nth-of-type(n+4), #ce-clock { display: none; } #ce-title-text { max-width: calc(100% - 170px); } }

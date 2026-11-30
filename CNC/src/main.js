@@ -293,6 +293,8 @@ function runParse() {
 }
 
 function onResult(r) {
+  window.__kvLast = r;
+  try { window.dispatchEvent(new CustomEvent('kv:parsed', { detail: r })); } catch { /* starý prohlížeč */ }
   const keep = gotFirst;
   gotFirst = true;
   res = r;

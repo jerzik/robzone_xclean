@@ -24,7 +24,11 @@ async function build() {
   const css = fs.readFileSync('src/style.css', 'utf8');
   const icon = 'data:image/svg+xml;base64,' + fs.readFileSync('assets/icon.svg').toString('base64');
   let html = fs.readFileSync('src/index.html', 'utf8');
-  html = html.replace('/*__CSS__*/', () => css).replace('/*__JS__*/', () => js).replace('__ICON__', icon).replaceAll('__VERSION__', pkg.version);
+  const raw = f => fs.readFileSync(f, 'utf8').replace(/<\/script/gi, '<\\/script');
+  html = html.replace('/*__CSS__*/', () => css).replace('/*__JS__*/', () => js)
+    .replace('/*__THREE__*/', () => raw('vendor/three.min.js')).replace('/*__ORBIT__*/', () => raw('vendor/OrbitControls.js'))
+    .replace('/*__SOLID__*/', () => raw('src/addons/solid.js')).replace('/*__CNCEDIT__*/', () => raw('src/addons/cncedit.js'))
+    .replace('__ICON__', icon).replaceAll('__VERSION__', pkg.version);
   if (DEV) html = html.replace('</body>', "<script>new EventSource('/__reload').onmessage = () => location.reload();</script>\n</body>");
   fs.mkdirSync('www', { recursive: true });
   fs.writeFileSync(DEV ? 'www/dev.html' : 'www/index.html', html);
@@ -58,5 +62,5 @@ if (!DEV) {
       catch (e) { console.error(e.message); }
     }, 120);
   };
-  for (const dir of ['src', 'samples', 'assets']) fs.watch(dir, { recursive: true }, onChange);
+  for (const dir of ['src', 'samples', 'assets', 'vendor']) fs.watch(dir, { recursive: true }, onChange);
 }
