@@ -12,8 +12,10 @@ android {
         applicationId = "cz.cnc.tnclink"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        // V GitHub Actions se přidá číslo sestavení, aby šlo verze rozlišit a instalovat jako aktualizace
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+        versionCode = 300 + (build ?: 0)
+        versionName = "1.2.0" + (build?.let { "-b$it" } ?: "")
     }
 
     buildTypes {
@@ -36,6 +38,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         unitTests.isReturnDefaultValues = true

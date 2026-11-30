@@ -30,7 +30,7 @@ jobs:
       - name: Pojmenovat APK
         id: apk
         run: |
-          VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          VER="$(grep -oP 'versionName = "\K[0-9.]+' app/build.gradle.kts)-b${GITHUB_RUN_NUMBER}"
           cp app/build/outputs/apk/release/app-release.apk "TncLink-$VER.apk"
           echo "ver=$VER" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

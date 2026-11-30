@@ -85,7 +85,7 @@ fun App(vm: MainViewModel) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("TNC Link", style = MaterialTheme.typography.titleMedium)
+                        Text("TNC Link ${cz.cnc.tnclink.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
                         Text(
                             profile?.let { "${it.name} · ${ui.linkDescription.ifEmpty { it.connectionText }}" } ?: "",
                             style = MaterialTheme.typography.bodySmall,
