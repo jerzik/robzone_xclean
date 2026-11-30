@@ -118,7 +118,7 @@ enum class BccMode(val label: String) {
 class Lsv2SerialTransport(
     private val link: ByteLink,
     var bccMode: BccMode = BccMode.DATA_AND_ETX,
-    private val t0BlockMs: Int = 3000, // LSV2TIME0 – příjem bloku STX..ETX
+    private val t0BlockMs: Int = 10000, // LSV2TIME0 – příjem bloku STX..ETX
     private val t1AckMs: Int = 3000, // LSV2TIME1 – potvrzení ENQ / BCC
     private val retries: Int = 3,
     private val responseTimeoutMs: Int = 20000,
@@ -213,11 +213,19 @@ class Lsv2SerialTransport(
 
     /** Načte DLE STX … DLE ETX BCC; vrací data, nebo null při chybě BCC. */
     private fun readFrame(): ByteArray? {
-        // najdi DLE STX
+        // najdi DLE STX. Když řízení mezitím zopakuje ENQ (nedostalo naše DLE 0 včas),
+        // odpovíme znovu DLE 0 a čekáme dál – TNC 426 to dělá u delších výpisů.
         var prev = -1
+        var enqRepeats = 0
         while (true) {
             val b = link.readByte(t0BlockMs)
             if (b == -1) throw Lsv2Exception("Timeout při čekání na DLE STX")
+            if (b == Ascii.ENQ && prev != Ascii.DLE) {
+                if (++enqRepeats > 5) throw Lsv2Exception("Řízení opakuje ENQ, blok nepřichází")
+                link.write(byteArrayOf(Ascii.DLE.toByte(), '0'.code.toByte()))
+                prev = -1
+                continue
+            }
             if (prev == Ascii.DLE && b == Ascii.STX) break
             prev = b
         }

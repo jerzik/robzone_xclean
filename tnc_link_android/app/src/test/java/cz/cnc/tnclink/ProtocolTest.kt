@@ -275,6 +275,35 @@ class ProtocolTest {
         th.join(1000)
     }
 
+    /** TNC 426: při výpisu adresáře zopakuje ENQ, když DLE 0 nedorazí včas – klient musí odpovědět znovu. */
+    @Test
+    fun lsv2SerialRepeatedEnqIsAnsweredAgain() {
+        val (port, th) = fakeServer { i, o ->
+            fun rd(): Int = i.read().also { check(it >= 0) }
+            check(rd() == Ascii.ENQ)
+            o.write(byteArrayOf(0x10, '0'.code.toByte())); o.flush()
+            while (true) { val b = rd(); if (b == Ascii.DLE && rd() == Ascii.ETX) break }
+            rd()
+            o.write(byteArrayOf(0x10, '1'.code.toByte())); o.flush()
+            check(rd() == Ascii.EOT)
+            // odpověď: ENQ, „nedostali“ jsme DLE 0 → znovu ENQ
+            o.write(Ascii.ENQ); o.flush()
+            check(rd() == Ascii.DLE); check(rd() == '0'.code)
+            Thread.sleep(100)
+            o.write(Ascii.ENQ); o.flush()
+            check(rd() == Ascii.DLE); check(rd() == '0'.code)
+            o.write(Lsv2SerialTransport.frame("T_FD".toByteArray(), BccMode.DATA_AND_ETX)); o.flush()
+            check(rd() == Ascii.DLE); check(rd() == '1'.code)
+            o.write(Ascii.EOT); o.flush()
+        }
+        val link = TcpLink("127.0.0.1", port)
+        link.connect()
+        val t = Lsv2SerialTransport(link, BccMode.DATA_AND_ETX, 2000, 2000, 3, 5000)
+        assertEquals("T_FD", t.exchange(Telegram("T_OK"))!!.command)
+        link.close()
+        th.join(1000)
+    }
+
     // ---------------- textový režim (EXT/ME) ----------------
 
     @Test
