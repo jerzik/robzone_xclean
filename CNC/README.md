@@ -1,4 +1,4 @@
-# KlarView – backplot a editor Heidenhain Klartext
+# CNC Edit (KlarView) – backplot a editor Heidenhain Klartext
 
 Editor NC programů v dialogu Heidenhain (Klartext) s 3D náhledem dráhy nástroje.
 Zatím **webová verze** (ladění GUI) – jeden soubor `www/index.html`, funguje offline v Chrome/Edge na Windows i Androidu.
@@ -39,6 +39,24 @@ Obálky pro Windows (Electron) a Android (Capacitor) jsou připravené v histori
 
 Zobrazuje se **programovaný obrys** (bez korekce rádiusu nástroje). Náhled je orientační – vždy ověřte simulací na stroji.
 
+## Funkce podle CIMCO Edit v6 (verze 1.2)
+
+Nabídky odpovídají uživatelské příručce CIMCO Edit v6 (kap. 3):
+
+| Karta | Skupiny a funkce |
+|---|---|
+| **Soubor** | Nový, Otevřít, Naposledy otevřené, Uložit, Uložit jako, Sdílet · Vložit soubor, Připojit soubor · Tisk (Ctrl+P, i označená část) · Informace, Nastavení |
+| **Editor** | Vložit / Kopírovat / Vyjmout / Vybrat vše / Zpět / Znovu · Označit/smazat rozsah (Ctrl+M: řádky, čísla bloků, od výměny nástroje) · Najít, Předchozí (Shift+F3), Následující (F3), Nahradit, Hromadně, Jdi na řádek/blok (Ctrl+J) · Předchozí/další výměna nástroje · NC pomocník (Ctrl+Shift+A) |
+| **NC funkce** | Přečíslovat (počátek, interval, vložit chybějící) / Odstranit čísla · Přeskočit bloky „/“ a zrušit · Prázdné řádky · Komentáře · Vložit/vymazat text · VELKÁ / malá · Posuv % a Otáčky % (min/max, ≥/≤, desetinná místa) · Matematické funkce (+ − × ÷ =, více adres, ořez min/max) · Natočení, Zrcadlení, Posunutí obrysu (doplní modální X/Y, obrátí DR± a RL/RR) · Převod Heidenhain → ISO · Statistiky drah · Seznam nástrojů · Makra (vestavěné + vlastní z textu) |
+| **Backplot** | Okno backplotu, Solid animace, Nastavení vykreslení · Přiblížit, Oddálit, Vejít, Zvětšení výběru, Reset, pohledy shora/zdola/zepředu/zezadu/zleva/zprava/ISO · Změřit vzdálenost, Hraniční box · Dráhy, FMAX, Cykly, Celá dráha, Dle nástroje, Jen nástroj, Nástroj · Solid model, Barvy nástrojů, Nástroje Ø, Rozlišení, Polotovar, **Nastavení obrobku** · Celá obrazovka, Export DXF, Obrázek PNG, Panel info |
+| **Porovnání souborů** | Se souborem, S původním (co jsem změnil), Konec · První/Předešlý/Následující/Poslední rozdíl (Ctrl+↑/↓) · Synchronizace vlevo/vpravo (Ctrl+←/→), Uložit pravý · Ignorovat čísla bloků, mezery, označit jen změněná slova |
+
+Simulace: další pohyb, další řezný pohyb, další úroveň Z, další nástroj. Nulový bod obrobku je zobrazen výraznými šipkami X/Y/Z se značkou „W0“ (i v Solid modelu).
+
+**Nastavení obrobku** (Backplot → Těleso): automaticky (BLK FORM, jinak rozsah dráhy), jen BLK FORM, rozsah dráhy + přídavek, nebo ručně min/max s tlačítky −5 % / +5 % / Zaokrouhlit. Platí pro náhled i Solid model a pamatuje se v prohlížeči.
+
+Nepřevzato z manuálu: přenos DNC (RS-232), vícekanálové programy, Mazatrol, 5osé nastavení.
+
 ## Spuštění
 
 - **Hotová aplikace**: otevřete `www/index.html` v Chrome nebo Edge (dvojklik, funguje offline).
@@ -54,7 +72,7 @@ npm run build    # → www/index.html (jeden soubor, minifikovaný)
 
 Na telefonu otevřete adresu `http://<IP počítače>:8080`, kterou `npm run dev` vypíše – stránka se po uložení změny sama obnoví.
 
-Struktura: `src/parser.js` (interpret Klartextu), `src/nctools.js` (hledání, hromadné úpravy, nástroje), `src/findpanel.js` (panel hledání), `src/viewer.js` (3D náhled), `src/klartext.js` (zvýraznění syntaxe),
+Struktura: `src/parser.js` (interpret Klartextu), `src/commands.js` (příkazy a dialogy podle CIMCO), `src/compare.js` (porovnání souborů), `src/iso.js` (převod do ISO), `src/macros.js`, `src/assistant.js` (NC pomocník), `src/addons/` (Solid model, vzhled CNC Edit), `vendor/` (three.js r128, MIT), `src/nctools.js` (hledání, hromadné úpravy, nástroje), `src/findpanel.js` (panel hledání), `src/viewer.js` (3D náhled), `src/klartext.js` (zvýraznění syntaxe),
 `src/main.js` (aplikace), `src/index.html` + `src/style.css` (GUI), `samples/DEMO.H` (ukázkový program).
 
 ### Ovládání

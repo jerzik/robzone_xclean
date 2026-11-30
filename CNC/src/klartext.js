@@ -8,7 +8,7 @@ export const T = {
   pathfn: Tag.define(), fmax: Tag.define(), feed: Tag.define(), mfunc: Tag.define(), mend: Tag.define(),
   axisX: Tag.define(), axisY: Tag.define(), axisZ: Tag.define(), axisOther: Tag.define(),
   spindle: Tag.define(), comp: Tag.define(), dir: Tag.define(), qparam: Tag.define(),
-  number: Tag.define(), string: Tag.define(), tool: Tag.define(), cycle: Tag.define(), label: Tag.define(),
+  number: Tag.define(), string: Tag.define(), tool: Tag.define(), cycle: Tag.define(), label: Tag.define(), skipmark: Tag.define(),
 };
 
 const KEYWORDS = /^(BEGIN\s+PGM|END\s+PGM|BLK\s+FORM|TOOL\s+DEF|PATTERN\s+DEF|CONTOUR\s+DEF|SEL\s+\w+|CALL\s+PGM|PLANE\s+\w+|TRANS\s+\w+|FUNCTION\s+\w+|STOP|DECLARE\s+\w+|FN\s*\d+\s*:?|IF|GOTO|REP|EQU|NE|GT|LT|SYSREAD|DIV|LEN|ANG|APPR\s+\w+|DEP\s+\w+|MM|INCH)\b/;
@@ -23,8 +23,10 @@ const parser = {
     const ch = stream.peek();
     if (ch === ';') { stream.skipToEnd(); return 'comment'; }
     if (ch === '~') { stream.next(); return 'comment'; }
+    if (st.first && ch === '/') { stream.next(); return 'skipmark'; }
     if (st.first && stream.match(/^\d+(?=\s|$)/)) { st.first = false; return 'blocknum'; }
     st.first = false;
+    if (st.head && ch === '/') { stream.next(); return 'skipmark'; }
     if (st.head && ch === '*') { stream.skipToEnd(); return 'structure'; }
     const wasHead = st.head;
     st.head = false;
@@ -79,6 +81,7 @@ export const klartextHighlight = syntaxHighlighting(HighlightStyle.define([
   { tag: T.qparam, color: 'var(--hl-q)', fontWeight: '600' },
   { tag: T.number, color: 'var(--hl-number)' },
   { tag: T.string, color: 'var(--hl-string)' },
+  { tag: T.skipmark, color: '#fff', backgroundColor: '#7c3aed', fontWeight: '700', borderRadius: '2px' },
 ]));
 
 export const editorTheme = dark => EditorView.theme({

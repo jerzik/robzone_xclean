@@ -156,7 +156,15 @@ function initGL(){
   const d1=new THREE.DirectionalLight(0xffffff,0.75); d1.position.set(0.6,-1.2,1.6); scene.add(d1);
   const d2=new THREE.DirectionalLight(0xb8c8ff,0.3); d2.position.set(-1.5,1,0.6); scene.add(d2);
   pathGrp=new THREE.Group(); scene.add(pathGrp); toolGrp=new THREE.Group(); scene.add(toolGrp);
-  axes=new THREE.AxesHelper(1); axes.material.depthTest=false; axes.renderOrder=5; scene.add(axes);
+  // nulový bod obrobku: výrazné šipky X/Y/Z + kulička (vždy navrchu)
+  axes=new THREE.Group();
+  [[1,0,0,0xff2d2d],[0,1,0,0x14c934],[0,0,1,0x2f7bff]].forEach(([x,y,z,c])=>{ const a=new THREE.ArrowHelper(new THREE.Vector3(x,y,z),new THREE.Vector3(0,0,0),1,c,0.26,0.15);
+    a.line.material.linewidth=3; a.traverse(o=>{ if(o.material){ o.material.depthTest=false; o.material.transparent=true; } o.renderOrder=6; }); axes.add(a);
+    const sh=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.78,10),new THREE.MeshBasicMaterial({color:c,depthTest:false,transparent:true})); sh.renderOrder=6;
+    sh.position.set(x*0.39,y*0.39,z*0.39); if(x) sh.rotation.z=-Math.PI/2; if(z) sh.rotation.x=Math.PI/2; axes.add(sh); });
+  { const b=new THREE.Mesh(new THREE.SphereGeometry(0.085,16,12),new THREE.MeshBasicMaterial({color:0xffffff,depthTest:false,transparent:true})); b.renderOrder=7; axes.add(b);
+    const r=new THREE.Mesh(new THREE.TorusGeometry(0.1,0.018,8,32),new THREE.MeshBasicMaterial({color:0x111111,depthTest:false,transparent:true})); r.renderOrder=7; axes.add(r); }
+  scene.add(axes);
   new ResizeObserver(resize).observe(wrap()); resize();
   ST.gl=true; requestAnimationFrame(loop); return true;
 }
@@ -289,7 +297,7 @@ function view(v){
   const dist=r/Math.sin(camera.fov*Math.PI/360)*(camera.aspect<1?1.5:1.05); const cur=camera.position.clone().sub(controls.target);
   let dir= v==='iso'? new THREE.Vector3(0.75,-1.15,0.95) : v==='top'? new THREE.Vector3(0,-0.0001,1) : v==='front'? new THREE.Vector3(0,-1,0.0001) : v==='right'? new THREE.Vector3(1,0,0.0001) : v==='left'? new THREE.Vector3(-1,0,0.0001) : (cur.lengthSq()>0? cur : new THREE.Vector3(0.75,-1.15,0.95));
   dir.normalize(); controls.target.copy(c); camera.position.copy(c).add(dir.multiplyScalar(dist)); camera.near=Math.max(0.05,dist/1000); camera.far=dist*20; camera.updateProjectionMatrix(); controls.update();
-  axes.scale.setScalar(Math.max(5,r*0.15));
+  axes.scale.setScalar(Math.max(8,r*0.24));
 }
 let lastMesh=0;
 function loop(now){

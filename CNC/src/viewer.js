@@ -9,6 +9,7 @@ export const VIEWS = {
   right: [-90, 90],
   left: [90, 90],
   back: [180, 90],
+  bottom: [0, 180],
 };
 // barvy převzaté z CSS proměnných aktuálního motivu (--vw-*)
 const COLOR_KEYS = ['bg1', 'bg2', 'rapid', 'line', 'arc', 'cycle', 'hl', 'hlGlow', 'hover', 'future', 'dim', 'stock', 'stockFill', 'tool', 'toolTip'];
@@ -38,6 +39,12 @@ export class Viewer {
     this.showRapid = true;
     this.showStock = true;
     this.showFuture = true;
+    this.showTool = true;
+    this.showCycles = true;
+    this.showBBox = false;
+    this.mode = null; // 'zoomBox' | 'measure'
+    this.measure = [];
+    this.box = null;
     this.oneFinger = 'rotate';
     this.simFrac = 0;
     this.focusTool = -1;
@@ -163,7 +170,7 @@ export class Viewer {
     if (simEnd < nSeg && this.showFuture) {
       ctx.beginPath();
       for (let s = simEnd; s < nSeg; s++) {
-        if (!this.showRapid && d.segKind[s] === K_RAPID) continue;
+        if (this.hidden(s)) continue;
         this.pathSeg(s);
       }
       ctx.strokeStyle = C.future; ctx.lineWidth = 1; ctx.setLineDash([]); ctx.stroke();
@@ -173,7 +180,7 @@ export class Viewer {
     const groups = new Map();
     for (let s = 0; s < simEnd; s++) {
       const k = d.segKind[s];
-      if (k === K_RAPID && !this.showRapid) continue;
+      if (this.hidden(s)) continue;
       let key;
       if (this.focusTool >= 0 && d.segTool[s] !== this.focusTool) key = 'd';
       else if (k === K_RAPID) key = 'r';
@@ -234,9 +241,24 @@ export class Viewer {
         const e = d.segStart[0];
         tp = [d.pts[e * 3], d.pts[e * 3 + 1], d.pts[e * 3 + 2]];
       }
-      if (tp) this.drawTool(tp[0], tp[1], tp[2]);
+      if (tp && this.showTool) this.drawTool(tp[0], tp[1], tp[2]);
+    }
+    if (this.showBBox) this.drawBBox();
+    this.drawMeasure();
+    if (this.box) {
+      const [x0, y0, x1, y1] = this.box;
+      ctx.setLineDash([5, 3]); ctx.strokeStyle = C.hl; ctx.lineWidth = 1.5;
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
+      ctx.strokeRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
+      ctx.setLineDash([]);
     }
     this.drawTriad();
+  }
+
+  hidden(s) {
+    const k = this.data.segKind[s];
+    return this.showPaths === false || (k === K_RAPID && !this.showRapid) || (k === K_CYCLE && !this.showCycles);
   }
 
   /** Body segmentu s do zlomku délky f (0..1). */
@@ -301,15 +323,149 @@ export class Viewer {
     return [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(v => { const r = this.rot(...v); return [r[0] * len, -r[1] * len, r[2]]; });
   }
 
+  /** Nulový bod obrobku – výrazný osový kříž se šipkami a značkou (jako v CAM/CIMCO). */
   drawOrigin() {
     const ctx = this.ctx;
     const o = this.toScreen(0, 0, 0);
-    const dirs = this.axisDirs(28);
-    const cols = ['#ef4444', '#22c55e', '#3b82f6'];
-    ctx.lineWidth = 1.5; ctx.setLineDash([]);
-    dirs.forEach((dv, i) => { ctx.strokeStyle = cols[i]; ctx.beginPath(); ctx.moveTo(o[0], o[1]); ctx.lineTo(o[0] + dv[0], o[1] + dv[1]); ctx.stroke(); });
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(o[0], o[1], 2.5, 0, 7); ctx.fill();
+    const L = Math.max(46, Math.min(90, Math.min(this.W, this.H) * 0.09));
+    const dirs = this.axisDirs(L);
+    const cols = ['#ff2d2d', '#14c934', '#2f7bff'];
+    const order = [0, 1, 2].sort((a, b) => dirs[a][2] - dirs[b][2]);
+    ctx.setLineDash([]);
+    ctx.font = 'bold 13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const i of order) {
+      const [dx, dy] = dirs[i];
+      const len = Math.hypot(dx, dy);
+      if (len < 3) continue;
+      const ux = dx / len, uy = dy / len;
+      const ex = o[0] + dx, ey = o[1] + dy;
+      // obrys pro čitelnost na libovolném pozadí
+      ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 5.5;
+      ctx.beginPath(); ctx.moveTo(o[0], o[1]); ctx.lineTo(ex - ux * 8, ey - uy * 8); ctx.stroke();
+      ctx.strokeStyle = cols[i]; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(o[0], o[1]); ctx.lineTo(ex - ux * 8, ey - uy * 8); ctx.stroke();
+      // šipka
+      ctx.beginPath();
+      ctx.moveTo(ex, ey); ctx.lineTo(ex - ux * 11 - uy * 5, ey - uy * 11 + ux * 5); ctx.lineTo(ex - ux * 11 + uy * 5, ey - uy * 11 - ux * 5); ctx.closePath();
+      ctx.fillStyle = cols[i]; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 1; ctx.fill(); ctx.stroke();
+      // popisek
+      const lx = ex + ux * 11, ly = ey + uy * 11;
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.strokeText('XYZ'[i], lx, ly);
+      ctx.fillStyle = '#fff'; ctx.fillText('XYZ'[i], lx, ly);
+    }
+    // značka nulového bodu (kruh se čtvrtinami)
+    const r = 8;
+    ctx.beginPath(); ctx.arc(o[0], o[1], r + 1.5, 0, 7); ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fill();
+    for (let q = 0; q < 4; q++) {
+      ctx.beginPath(); ctx.moveTo(o[0], o[1]); ctx.arc(o[0], o[1], r, q * Math.PI / 2, (q + 1) * Math.PI / 2); ctx.closePath();
+      ctx.fillStyle = q % 2 ? '#ffffff' : '#111111'; ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(o[0], o[1], r, 0, 7); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.stroke();
+    // popisek na opačnou stranu, než míří osy
+    let sx = 0, sy = 0;
+    for (const [dx, dy] of dirs) { const l = Math.hypot(dx, dy) || 1; sx += dx / l; sy += dy / l; }
+    const sl = Math.hypot(sx, sy) || 1;
+    const lx = o[0] - (sx / sl) * (r + 16), ly = o[1] - (sy / sl) * (r + 12);
+    ctx.font = 'bold 11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.strokeText('W0', lx, ly);
+    ctx.fillStyle = '#fff'; ctx.fillText('W0', lx, ly);
   }
+
+  /** Hraniční box dráhy s rozměry. */
+  drawBBox() {
+    const d = this.data, b = d && d.pathBounds;
+    if (!b || !isFinite(b.min[0])) return;
+    const ctx = this.ctx, { min, max } = b;
+    const P = i => this.toScreen((i & 1 ? max : min)[0], (i & 2 ? max : min)[1], (i & 4 ? max : min)[2]);
+    const E = [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
+    ctx.setLineDash([6, 4]); ctx.strokeStyle = '#ffb020'; ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    for (const [a, c] of E) { const p = P(a), q = P(c); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); }
+    ctx.stroke(); ctx.setLineDash([]);
+    const lab = (i, j, txt) => {
+      const p = P(i), q = P(j);
+      const x = (p[0] + q[0]) / 2, y = (p[1] + q[1]) / 2;
+      ctx.font = 'bold 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const w = ctx.measureText(txt).width + 10;
+      ctx.fillStyle = 'rgba(20,20,20,0.75)'; ctx.fillRect(x - w / 2, y - 9, w, 18);
+      ctx.fillStyle = '#ffb020'; ctx.fillText(txt, x, y);
+    };
+    lab(0, 1, 'X ' + (max[0] - min[0]).toFixed(3));
+    lab(0, 2, 'Y ' + (max[1] - min[1]).toFixed(3));
+    lab(0, 4, 'Z ' + (max[2] - min[2]).toFixed(3));
+  }
+
+  /** Měření vzdálenosti mezi dvěma body dráhy. */
+  drawMeasure() {
+    if (!this.measure.length) return;
+    const ctx = this.ctx;
+    const s = this.measure.map(p => this.toScreen(p[0], p[1], p[2]));
+    if (s.length === 2) {
+      ctx.strokeStyle = '#000'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(s[0][0], s[0][1]); ctx.lineTo(s[1][0], s[1][1]); ctx.stroke();
+      ctx.strokeStyle = '#ffe600'; ctx.lineWidth = 2; ctx.stroke();
+    }
+    for (const p of s) {
+      ctx.beginPath(); ctx.arc(p[0], p[1], 5, 0, 7); ctx.fillStyle = '#ffe600'; ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+  }
+
+  /** Nejbližší vrchol dráhy (pro měření). */
+  snapPoint(mx, my, tol = 18) {
+    const d = this.data;
+    if (!d) return null;
+    this.project();
+    const pr = this.proj;
+    let best = -1, bd = tol * tol;
+    for (let i = 0; i < pr.length; i += 2) {
+      const dx = pr[i] - mx, dy = pr[i + 1] - my, q = dx * dx + dy * dy;
+      if (q < bd) { bd = q; best = i / 2; }
+    }
+    return best < 0 ? null : [d.pts[best * 3], d.pts[best * 3 + 1], d.pts[best * 3 + 2]];
+  }
+
+  setMode(m) {
+    this.mode = this.mode === m ? null : m;
+    this.measure = []; this.box = null;
+    this.c.style.cursor = this.mode === 'measure' ? 'copy' : this.mode === 'zoomBox' ? 'zoom-in' : 'crosshair';
+    this.redraw();
+    return this.mode;
+  }
+
+  zoomBy(f) { this.userView = true; this.zoomAt(this.W / 2, this.H / 2, f); }
+
+  zoomToBox(x0, y0, x1, y1) {
+    const w = Math.abs(x1 - x0), h = Math.abs(y1 - y0);
+    if (w < 8 || h < 8) return;
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const f = Math.min(this.W / w, this.H / h) * 0.95;
+    // posunout střed výběru do středu a zvětšit
+    this.panX += this.W / 2 - cx; this.panY += this.H / 2 - cy;
+    this.zoomAt(this.W / 2, this.H / 2, f);
+    this.userView = true;
+  }
+
+  /** Export drah do DXF (R12, entity LINE, vrstvy podle typu pohybu a nástroje). */
+  exportDXF(toolNames) {
+    const d = this.data;
+    if (!d) return '';
+    const kinds = ['FMAX', 'POSUV', 'OBLOUK', 'CYKLUS'];
+    const out = ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES'];
+    const n = v => (Math.round(v * 10000) / 10000).toString();
+    for (let s = 0; s < d.segStart.length; s++) {
+      const t = d.segTool[s];
+      const layer = (toolNames && toolNames[t] != null ? 'T' + String(toolNames[t]).replace(/[^\w-]/g, '_') + '_' : '') + kinds[d.segKind[s]];
+      const color = [1, 5, 3, 6][d.segKind[s]];
+      const st = d.segStart[s], len = d.segLen[s];
+      for (let k = 1; k < len; k++) {
+        const a = (st + k - 1) * 3, b = (st + k) * 3;
+        out.push('0', 'LINE', '8', layer, '62', String(color), '10', n(d.pts[a]), '20', n(d.pts[a + 1]), '30', n(d.pts[a + 2]), '11', n(d.pts[b]), '21', n(d.pts[b + 1]), '31', n(d.pts[b + 2]));
+      }
+    }
+    out.push('0', 'ENDSEC', '0', 'EOF');
+    return out.join('\r\n');
+  }
+
+  toPNG() { this.render(); return this.c.toDataURL('image/png'); }
 
   drawTriad() {
     const ctx = this.ctx;
@@ -349,7 +505,7 @@ export class Viewer {
     const simEnd = this.sim < 0 ? nSeg : Math.min(this.sim, nSeg);
     let best = -1, bestD = tol * tol;
     for (let s = 0; s < simEnd; s++) {
-      if (!this.showRapid && d.segKind[s] === K_RAPID) continue;
+      if (this.hidden(s)) continue;
       let j = d.segStart[s] * 2;
       const n = d.segLen[s];
       let ax = pr[j], ay = pr[j + 1];
@@ -378,12 +534,14 @@ export class Viewer {
     c.addEventListener('contextmenu', e => e.preventDefault());
     c.addEventListener('pointerdown', e => {
       c.setPointerCapture(e.pointerId);
+      if (this.mode === 'zoomBox' && e.button === 0) { this.box = [e.offsetX, e.offsetY, e.offsetX, e.offsetY]; this._ptr.set(e.pointerId, { box: true }); return; }
       this._ptr.set(e.pointerId, { x: e.offsetX, y: e.offsetY, sx: e.offsetX, sy: e.offsetY, t: performance.now(), btn: e.button, type: e.pointerType });
       if (this._ptr.size === 2) this._pinch = this._pinchState();
       this._moved = false;
     });
     c.addEventListener('pointermove', e => {
       const p = this._ptr.get(e.pointerId);
+      if (p && p.box) { this.box[2] = e.offsetX; this.box[3] = e.offsetY; this.redraw(); return; }
       if (!p) {
         if (e.pointerType === 'mouse' && this.data) {
           const s = this.pick(e.offsetX, e.offsetY, 8);
@@ -413,10 +571,28 @@ export class Viewer {
     const end = e => {
       const p = this._ptr.get(e.pointerId);
       if (!p) return;
+      if (p.box) {
+        this._ptr.delete(e.pointerId);
+        const b = this.box; this.box = null;
+        if (b) this.zoomToBox(b[0], b[1], b[2], b[3]);
+        this.mode = null; this.c.style.cursor = 'crosshair'; this.cb.onMode && this.cb.onMode(null);
+        this.redraw();
+        return;
+      }
       this._ptr.delete(e.pointerId);
       if (this._ptr.size < 2) this._pinch = null;
       if (!this._moved && this._ptr.size === 0 && performance.now() - p.t < 600 && e.type === 'pointerup') {
         const tol = p.type === 'mouse' ? 9 : 22;
+        if (this.mode === 'measure') {
+          const q = this.snapPoint(e.offsetX, e.offsetY, tol + 8);
+          if (q) {
+            if (this.measure.length >= 2) this.measure = [];
+            this.measure.push(q);
+            this.cb.onMeasure && this.cb.onMeasure(this.measure);
+            this.redraw();
+          }
+          return;
+        }
         const s = this.pick(e.offsetX, e.offsetY, tol);
         this.cb.onPick && this.cb.onPick(s);
       }

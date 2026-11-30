@@ -42,10 +42,12 @@ export function splitBlocks(text) {
       if (!cont || i >= lines.length) break;
     }
     let raw = parts.join(' ').trim();
-    let num = null;
+    let num = null, skip = false;
+    if (raw[0] === '/') { skip = true; raw = raw.slice(1).trim(); }
     const m = /^(\d+)(?:\s+|$)/.exec(raw);
     if (m) { num = +m[1]; raw = raw.slice(m[0].length); }
-    blocks.push({ start, end: i - 1, num, src: raw, code: raw.toUpperCase().replace(/\s+/g, ' ').trim() });
+    if (raw[0] === '/') { skip = true; raw = raw.slice(1).trim(); }
+    blocks.push({ start, end: i - 1, num, skip, src: raw, code: raw.toUpperCase().replace(/\s+/g, ' ').trim() });
   }
   return { lines, blocks, lineToBlock };
 }
@@ -748,7 +750,7 @@ export function interpret(text, opts = {}) {
       const code = b.code;
       let next = pc + 1;
       curBlock = pc;
-      if (!code || code[0] === '*') { pc = next; continue; }
+      if (!code || code[0] === '*' || (b.skip && opts.skipHidden)) { pc = next; continue; }
       const toks = tokenize(code);
       const head = toks[0];
       let w = null;

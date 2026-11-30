@@ -4,10 +4,12 @@ import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLi
 import { history, defaultKeymap, historyKeymap, indentWithTab, undo, redo } from '@codemirror/commands';
 import { search, searchKeymap, highlightSelectionMatches, openSearchPanel, searchPanelOpen } from '@codemirror/search';
 import { klartext, klartextHighlight, editorTheme } from './klartext.js';
-import { interpret, renumber, K_RAPID } from './parser.js';
+import { interpret, K_RAPID } from './parser.js';
 import { Viewer } from './viewer.js';
 import { createFindPanel } from './findpanel.js';
-import { replaceInText, editValues, toolCallLines, toolRange, describeToolCall } from './nctools.js';
+import { replaceInText, toolCallLines, toolRange, describeToolCall } from './nctools.js';
+import { Compare } from './compare.js';
+import { createCommands } from './commands.js';
 import DEMO from '../samples/DEMO.H';
 
 const VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : 'dev';
@@ -56,6 +58,66 @@ const I = {
   end: '<path d="M18 5v14"/><path d="M5 5l10 7-10 7z" class="f"/>',
   stepPrev: '<path d="M16 5l-9 7 9 7z" class="f"/>',
   stepNext: '<path d="M8 5l9 7-9 7z" class="f"/>',
+  recent: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/><path d="M3 5v4h4"/>',
+  insertFile: '<path d="M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><path d="M14 2v5h5M8 14h8M12 10v8"/>',
+  appendFile: '<path d="M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><path d="M14 2v5h5M8 18h8M12 11v5l-2-2M12 16l2-2"/>',
+  print: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="1.5"/><path d="M6 14h12v7H6z"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  paste: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 4h6v3H9z"/><path d="M9 12h6M9 16h4"/>',
+  copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2"/>',
+  cut: '<circle cx="6" cy="18" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.2 16L19 3M15.8 16L5 3"/>',
+  selectAll: '<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><path d="M7 8h10M7 12h10M7 16h6"/>',
+  range: '<path d="M4 6h16M4 12h10M4 18h16"/><path d="M18 9v6M16 13l2 2 2-2"/>',
+  findPrev: '<circle cx="10" cy="11" r="6"/><path d="M14.5 15.5L19 20"/><path d="M20 7l-3-3-3 3"/>',
+  findNext: '<circle cx="10" cy="11" r="6"/><path d="M14.5 15.5L19 20"/><path d="M14 4l3 3 3-3"/>',
+  unnum: '<path d="M4 6h2v5M4 11h4M12 7h8M12 12h8M12 17h8"/><path d="M3 15l6 6M9 15l-6 6"/>',
+  skipOn: '<path d="M14 4L8 20"/><path d="M15 12h6"/>',
+  skipOff: '<path d="M14 4L8 20" stroke-dasharray="2 3"/><path d="M15 9l5 5M20 9l-5 5"/>',
+  noEmpty: '<path d="M4 6h16M4 18h16"/><path d="M8 10l8 4M16 10l-8 4"/>',
+  noComments: '<path d="M8 4c-2 4-2 12 0 16"/><path d="M12 9l6 6M18 9l-6 6"/>',
+  textIns: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
+  upper: '<path d="M3 18L7.5 6 12 18M4.7 14h5.6"/><path d="M14 18V6h4a3 3 0 0 1 0 6h-4 4.5a3 3 0 0 1 0 6z"/>',
+  lower: '<path d="M8 18v-6a2.5 2.5 0 0 0-5 0M8 15.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0"/><path d="M12 6v12M12 15a3 3 0 1 0 6 0 3 3 0 1 0-6 0"/>',
+  feedAdj: '<path d="M3 17h7M14 7h7"/><path d="M5 7l5 5-5 5"/><text x="13" y="21" font-size="9" fill="currentColor" stroke="none" font-family="sans-serif" font-weight="700">F%</text>',
+  speedAdj: '<circle cx="9" cy="10" r="6"/><path d="M9 6v4l3 2"/><text x="13" y="22" font-size="9" fill="currentColor" stroke="none" font-family="sans-serif" font-weight="700">S%</text>',
+  rotate: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/><circle cx="12" cy="12" r="1.5" class="f"/>',
+  mirror: '<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 6L3 18h6zM15 6l6 12h-6z"/>',
+  shift: '<path d="M5 12h14M15 8l4 4-4 4"/><path d="M12 5v14M8 9l4-4 4 4" opacity=".5"/>',
+  toIso: '<path d="M4 7h11M11 3l4 4-4 4"/><text x="3" y="21" font-size="8.5" fill="currentColor" stroke="none" font-family="sans-serif" font-weight="700">ISO</text>',
+  stats: '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
+  toolList: '<path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 4v5M3 4h2M4 10v4M4 16v4"/>',
+  macroIns: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/>',
+  macroNew: '<rect x="3" y="4" width="14" height="14" rx="2"/><path d="M7 9l3 2-3 2"/><path d="M19 14v6M16 17h6"/>',
+  macroDel: '<rect x="3" y="4" width="14" height="14" rx="2"/><path d="M7 9l3 2-3 2"/><path d="M16 17h6"/>',
+  assist: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17v.5"/>',
+  stockSetup: '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/><circle cx="18" cy="18" r="3" class="f"/>',
+  zoomIn: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6M11 8v6"/>',
+  zoomOut: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6"/>',
+  zoomBox: '<rect x="3" y="3" width="12" height="12" stroke-dasharray="3 2"/><circle cx="16" cy="16" r="4"/><path d="M21 21l-2-2"/>',
+  viewReset: '<path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 4v5h5"/><path d="M12 8l3.5 2v4L12 16l-3.5-2v-4z"/>',
+  bottom: '<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 15h16"/>',
+  back: '<path d="M20 8l-4-4H4v12l4 4h12z"/><path d="M8 8h12v12M8 8L4 4"/>',
+  left: '<path d="M4 8l4-4h12v12l-4 4H4z"/><path d="M4 8h12v12M16 8l4-4"/>',
+  measure: '<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>',
+  bbox: '<rect x="4" y="4" width="16" height="16" stroke-dasharray="3 2"/><path d="M8 16l3-6 2 3 2-2 2 5"/>',
+  paths: '<path d="M3 19c3-9 6 3 9-6s6-3 9-9"/>',
+  cycles: '<path d="M12 3v10"/><path d="M9 10l3 3 3-3"/><ellipse cx="12" cy="18" rx="7" ry="3"/>',
+  future: '<path d="M3 18c4-8 7-2 10-8" /><path d="M13 10c3-5 5-4 8-6" stroke-dasharray="2 2"/>',
+  tool: '<path d="M9 2h6v6H9zM10 8h4v9l-2 4-2-4z"/>',
+  fullscreen: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+  dxf: '<path d="M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><text x="5.5" y="18" font-size="6.5" fill="currentColor" stroke="none" font-family="sans-serif" font-weight="700">DXF</text>',
+  png: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
+  dro: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M6 10h4M6 14h4M13 10h5M13 14h5"/>',
+  cmpFile: '<rect x="3" y="4" width="7" height="16" rx="1"/><rect x="14" y="4" width="7" height="16" rx="1"/><path d="M5 8h3M5 12h3M16 8h3M16 12h3M16 16h3"/>',
+  cmpOrig: '<rect x="3" y="4" width="7" height="16" rx="1"/><rect x="14" y="4" width="7" height="16" rx="1"/><path d="M17.5 9v4l2 1"/>',
+  cmpEnd: '<rect x="3" y="4" width="7" height="16" rx="1"/><path d="M14 8l6 8M20 8l-6 8"/>',
+  cmpFirst: '<path d="M6 4v16M18 6l-8 6 8 6"/>', cmpPrev: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  cmpNext: '<path d="M12 5v14M6 13l6 6 6-6"/>', cmpLast: '<path d="M18 4v16M6 6l8 6-8 6"/>',
+  syncL: '<rect x="3" y="4" width="7" height="16" rx="1"/><path d="M21 12h-8M16 8l-4 4 4 4"/>',
+  syncR: '<rect x="14" y="4" width="7" height="16" rx="1"/><path d="M3 12h8M8 8l4 4-4 4"/>',
+  space: '<path d="M4 10v4h16v-4"/>', words: '<path d="M3 7h6M3 12h6M3 17h4"/><rect x="11" y="9.5" width="10" height="5" rx="1" class="f" opacity=".45"/>',
+  nextCut: '<path d="M4 18L14 8"/><path d="M15 6l5 5-5 5z" class="f"/>', nextZ: '<path d="M5 5h10L5 15h10"/><path d="M19 8v10M16 15l3 3 3-3"/>',
+  nextTool: '<path d="M7 3v7M4 3h6l-1 7H5zM7 10v4"/><path d="M14 7l6 5-6 5z" class="f"/>',
 };
 const svg = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[name] || ''}</svg>`;
 function paintIcons(root = document) {
@@ -70,8 +132,18 @@ function paintIcons(root = document) {
 const file = { name: 'DEMO.H', handle: null, enc: 'utf-8', eol: '\r\n', dirty: false };
 const settings = Object.assign({
   colorMode: 'type', showRapid: true, showStock: true, rapidRate: 10000, font: 14, split: 42, oneFinger: 'rotate', simSpeed: 1,
-  tab: 'edit', focusTool: false, bulkRows: [{ find: '', replace: '' }, { find: '', replace: '' }], bulkOpts: {}, valOpts: { addr: 'F', op: 'mul', num: 1.1 },
+  tab: 'edit', focusTool: false, bulkRows: [{ find: '', replace: '' }, { find: '', replace: '' }], bulkOpts: {},
+  arcStep: 3, safeOffset: 50, simSeconds: 30, skipHidden: false, skipPos: 'after', showCycles: true, showTool: true, showFuture: true, showPaths: true, showBBox: false, showDro: true,
+  macroRenum: true, assist: false,
+  numbering: { start: 0, step: 1, space: 1, insertMissing: true },
+  feedAdj: { pct: 100, min: null, max: null, dec: null, ge: null, le: null },
+  speedAdj: { pct: 100, min: null, max: null, dec: null, ge: null, le: null },
+  math: { addrs: ['F'], more: '', op: 'mul', value: 1.1, dec: null, max: null, min: null, strip: false, inc: false, blk: true },
+  xform: { cx: 0, cy: 0, angle: 90, mangle: 90, dx: 0, dy: 0, dz: 0, dec: 3, strip: true, blk: true },
+  stock: { mode: 'auto', margin: 2, min: null, max: null },
+  cmp: { ignoreNums: true, ignoreSpace: true, onlyChanges: true },
 }, store.get('settings', {}));
+for (const [k, v] of Object.entries({ numbering: { start: 0, step: 1, space: 1, insertMissing: true }, stock: { mode: 'auto', margin: 2 }, cmp: { ignoreNums: true, ignoreSpace: true, onlyChanges: true } })) settings[k] = Object.assign({}, v, settings[k]);
 const saveSettings = () => store.set('settings', settings);
 let theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 let res = null;
@@ -121,6 +193,12 @@ const appKeys = Prec.highest(keymap.of([
   { key: 'Mod-h', preventDefault: true, run: run(() => openReplace()) },
   { key: 'Mod-Shift-h', preventDefault: true, run: run(() => openBulk()) },
   { key: 'Mod-g', preventDefault: true, run: run(() => openGoto()) },
+  { key: 'Mod-j', preventDefault: true, run: run(() => openGoto()) },
+  { key: 'Mod-m', preventDefault: true, run: run(() => cmd('range')) },
+  { key: 'Mod-p', preventDefault: true, run: run(() => cmd('print')) },
+  { key: 'Mod-u', preventDefault: true, run: run(() => cmd('upper')) },
+  { key: 'Mod-Shift-u', preventDefault: true, run: run(() => cmd('lower')) },
+  { key: 'Mod-Shift-a', preventDefault: true, run: run(() => cmd('assist')) },
   { key: 'Alt-PageDown', preventDefault: true, run: run(() => jumpTool(1)) },
   { key: 'Alt-PageUp', preventDefault: true, run: run(() => jumpTool(-1)) },
 ]));
@@ -151,6 +229,7 @@ const extensions = () => [
     if (u.selectionSet || u.docChanged) {
       updateCursorStatus();
       if (!suppressCursorSync && u.selectionSet && !u.docChanged) syncFromCursor();
+      if (typeof extra !== 'undefined' && extra) extra.assistUpdate();
     }
   }),
 ];
@@ -177,6 +256,20 @@ viewer.colorMode = settings.colorMode;
 viewer.showRapid = settings.showRapid;
 viewer.showStock = settings.showStock;
 viewer.oneFinger = settings.oneFinger;
+viewer.cb.onMeasure = pts => {
+  const el = $('#hud');
+  if (pts.length < 2) { el.innerHTML = '<div class="hud-code">Měření: bod 1 = X ' + fmt(pts[0][0]) + ' Y ' + fmt(pts[0][1]) + ' Z ' + fmt(pts[0][2]) + '</div><div class="hud-info">Klikněte na druhý bod dráhy</div>'; el.hidden = false; return; }
+  const [a, b] = pts, dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+  el.innerHTML = `<div class="hud-code">Vzdálenost ${Math.hypot(dx, dy, dz).toFixed(3)} mm</div><div class="hud-info">XY ${Math.hypot(dx, dy).toFixed(3)} · ZX ${Math.hypot(dx, dz).toFixed(3)} · ΔX ${dx.toFixed(3)} ΔY ${dy.toFixed(3)} ΔZ ${dz.toFixed(3)}</div>`;
+  el.hidden = false;
+};
+viewer.cb.onMode = () => refreshToggles();
+function applyViewSettings() {
+  Object.assign(viewer, { showCycles: settings.showCycles, showTool: settings.showTool, showFuture: settings.showFuture, showBBox: settings.showBBox, showPaths: settings.showPaths, oneFinger: settings.oneFinger });
+  $('#dro').hidden = !settings.showDro;
+  viewer.redraw();
+  window.dispatchEvent(new Event('resize'));
+}
 
 function firstSegOf(b) {
   if (!res || b < 0) return -1;
@@ -283,7 +376,30 @@ try {
   worker.onerror = () => { worker = null; runParse(); };
 } catch { worker = null; }
 
-function parseOpts() { return { rapidRate: +settings.rapidRate || 10000 }; }
+function parseOpts() { return { rapidRate: +settings.rapidRate || 10000, arcStepDeg: +settings.arcStep || 3, safeOffset: +settings.safeOffset || 0, skipHidden: !!settings.skipHidden }; }
+
+/** Polotovar podle nastavení obrobku (BLK FORM / rozsah dráhy / ručně). */
+function applyStock(r) {
+  r.blkStock = r.stock;
+  const o = settings.stock;
+  let st = r.stock;
+  const fromPath = () => {
+    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    for (let s = 0; s < r.segStart.length; s++) {
+      if (r.segKind[s] === K_RAPID) continue;
+      const a = r.segStart[s] * 3, e = a + r.segLen[s] * 3;
+      for (let i = a; i < e; i += 3) for (let k = 0; k < 3; k++) { const v = r.pts[i + k]; if (v < mn[k]) mn[k] = v; if (v > mx[k]) mx[k] = v; }
+    }
+    if (!isFinite(mn[0])) return null;
+    const m = +o.margin || 0;
+    const top = mn[2] < 0 ? 0 : mx[2];
+    return { type: 'box', axis: 'Z', min: [mn[0] - m, mn[1] - m, mn[2] - m], max: [mx[0] + m, mx[1] + m, top], source: 'path' };
+  };
+  if (o.mode === 'path' || (o.mode === 'auto' && !st)) st = fromPath();
+  else if (o.mode === 'manual' && o.min && o.max) st = { type: 'box', axis: 'Z', min: o.min.slice(), max: o.max.slice(), source: 'manual' };
+  r.stock = st;
+  if (st) for (let a = 0; a < 3; a++) { r.bounds.min[a] = Math.min(r.bounds.min[a], st.min[a]); r.bounds.max[a] = Math.max(r.bounds.max[a], st.max[a]); }
+}
 function runParse() {
   const id = ++reqId;
   const text = docText();
@@ -293,6 +409,7 @@ function runParse() {
 }
 
 function onResult(r) {
+  applyStock(r);
   window.__kvLast = r;
   try { window.dispatchEvent(new CustomEvent('kv:parsed', { detail: r })); } catch { /* starý prohlížeč */ }
   const keep = gotFirst;
@@ -362,13 +479,37 @@ function tick(t) {
   if (!playing || !res) return;
   const dt = Math.min(0.1, (t - lastT) / 1000); lastT = t;
   const total = cum[cum.length - 1] || 1;
-  simDist += dt * total / 30 * settings.simSpeed;
+  simDist += dt * total / (+settings.simSeconds || 30) * settings.simSpeed;
   if (simDist >= total) { simTo(res.segStart.length); pause(); return; }
   let lo = 0, hi = cum.length - 1;
   while (lo < hi - 1) { const m = (lo + hi) >> 1; if (cum[m] <= simDist) lo = m; else hi = m; }
   const frac = cum[lo + 1] > cum[lo] ? (simDist - cum[lo]) / (cum[lo + 1] - cum[lo]) : 0;
   simTo(lo, frac);
   requestAnimationFrame(tick);
+}
+/** Posun simulace na konec dalšího segmentu splňujícího podmínku. */
+function simSeek(test, what) {
+  if (!res) return;
+  pause();
+  const n = res.segStart.length;
+  let s = Math.min(+$('#sim').value, n);
+  if (s >= n) s = 0;
+  for (let k = s; k < n; k++) if (test(k)) { simDist = cum[k + 1]; simTo(k + 1); return; }
+  toast('Žádný další ' + what);
+}
+function simSeekZ() {
+  if (!res) return;
+  pause();
+  const n = res.segStart.length;
+  let s = Math.min(+$('#sim').value, n);
+  if (s >= n) s = 0;
+  const zEnd = k => res.pts[(res.segStart[k] + res.segLen[k] - 1) * 3 + 2];
+  const z0 = s > 0 ? zEnd(s - 1) : res.pts[res.segStart[0] * 3 + 2];
+  for (let k = s; k < n; k++) {
+    const z = zEnd(k);
+    if (Math.abs(z - z0) > 1e-4 && res.segKind[k] !== K_RAPID) { simDist = cum[k + 1]; simTo(k + 1); toast('Úroveň Z ' + fmt(z)); return; }
+  }
+  toast('Žádná další úroveň Z');
 }
 function simStep(d) {
   pause();
@@ -408,8 +549,10 @@ function loadText(bytes, name, extra = {}) {
   pickedBlock = -1;
   pause(); simAtEnd = true;
   setDoc(text);
+  file.original = text;
   setDirty(false);
   autosave();
+  addRecent(file.name, text);
   runParse();
   toast('Načteno: ' + file.name + (enc !== 'utf-8' ? ' (' + enc + ')' : ''));
 }
@@ -480,7 +623,7 @@ function setDirty(d) {
   $('#doc-meta').textContent = (file.enc === 'utf-8' ? 'UTF-8' : 'Win-1250') + ' · ' + (file.eol === '\r\n' ? 'CRLF' : 'LF');
   document.title = (d ? '• ' : '') + file.name + ' – KlarView';
 }
-function autosave() { store.set('autosave', { text: docText(), name: file.name, enc: file.enc, eol: file.eol, dirty: file.dirty }); }
+function autosave() { store.set('autosave', { text: docText(), name: file.name, enc: file.enc, eol: file.eol, dirty: file.dirty, original: file.original && file.original.length < 300000 ? file.original : null }); }
 
 // ------------------------------------------------------------------ nástroje: předchozí / další
 function gotoLine(i) {
@@ -583,44 +726,6 @@ function bindBulk() {
   };
 }
 
-// --- úprava hodnot
-function valParams() {
-  return {
-    addr: $('#val-addr').value.trim().toUpperCase(), op: $('#val-op').value, value: parseFloat(String($('#val-num').value).replace(',', '.')),
-    includeInc: $('#val-inc').checked, skipBlkForm: $('#val-blk').checked,
-  };
-}
-function valPreview() {
-  const p = valParams();
-  settings.valOpts = { addr: p.addr, op: p.op, num: p.value };
-  saveSettings();
-  const rg = scopeRange(radio('val-scope'), true);
-  const box = $('#val-preview');
-  if (!rg || !p.addr || !isFinite(p.value)) { box.innerHTML = ''; $('#val-sum').textContent = ''; return null; }
-  const text = view.state.sliceDoc(rg.from, rg.to);
-  const r = editValues(text, { ...p, lineOffset: rg.line });
-  $('#val-sum').textContent = r.count ? `Změní se ${r.count} hodnot` : 'Žádná hodnota ke změně';
-  box.innerHTML = r.samples.map(s => `ř. ${s.line + 1}:\n  <span class="del">${esc(s.before)}</span>\n  <span class="ins">${esc(s.after)}</span>`).join('\n') + (r.count > r.samples.length ? `\n… a dalších ${r.count - r.samples.length}` : '');
-  return { rg, r };
-}
-function openValues() {
-  const o = settings.valOpts;
-  $('#val-addr').value = o.addr || 'F'; $('#val-op').value = o.op || 'mul'; $('#val-num').value = o.num ?? 1;
-  $('#dlg-values').showModal();
-  valPreview();
-}
-function bindValues() {
-  for (const id of ['#val-addr', '#val-op', '#val-num', '#val-inc', '#val-blk']) $(id).addEventListener('input', valPreview);
-  $$('input[name="val-scope"]').forEach(r => r.addEventListener('change', valPreview));
-  $('#val-apply').onclick = () => {
-    const p = valPreview();
-    if (!p || !p.r.count) { toast('Žádná hodnota ke změně'); return; }
-    view.dispatch({ changes: { from: p.rg.from, to: p.rg.to, insert: p.r.text }, userEvent: 'input.edit.values' });
-    $('#dlg-values').close();
-    toast(`Upraveno ${p.r.count} hodnot (Ctrl+Z vrátí)`);
-  };
-}
-
 // --- přejít na
 function openGoto() { const i = $('#goto-in'); i.value = ''; $('#dlg-goto').showModal(); i.focus(); }
 function bindGoto() {
@@ -670,25 +775,9 @@ function renderInfo() {
     <section><h3>Varování (${r.warnings.length})</h3>
       ${r.warnings.length ? `<ul class="warns">${r.warnings.map(w => `<li data-line="${w.line}"><b>ř. ${w.line + 1}</b> ${esc(w.msg)}</li>`).join('')}</ul>` : '<p>Program byl interpretován bez varování.</p>'}
     </section>
-    <section><h3>Nastavení</h3>
-      <label class="row"><span>Motiv</span><select id="set-theme"><option value="light">světlý (Cimco)</option><option value="dark">tmavý</option></select></label>
-      <label class="row"><span>Jeden prst v náhledu</span><select id="set-finger"><option value="rotate">otáčí</option><option value="pan">posouvá</option></select></label>
-      <label class="row"><span>Rychloposuv [mm/min]</span><input type="number" id="set-rr" min="100" step="500"></label>
-      <label class="row"><span>Velikost písma</span><input type="number" id="set-font" min="9" max="28"></label>
-      <label class="row"><span>Kódování při uložení</span><select id="set-enc"><option value="utf-8">UTF-8</option><option value="windows-1250">Windows-1250</option></select></label>
-      <label class="row"><span>Konce řádků</span><select id="set-eol"><option value="\r\n">CRLF (Windows)</option><option value="\n">LF</option></select></label>
-    </section>
-    <p class="muted">KlarView ${VERSION} · Heidenhain Klartext, 3 osy. Zobrazení je orientační – vždy ověřte simulací na stroji.</p>`;
-  const bind = (id, prop, apply) => {
-    const e = $(id); e.value = settings[prop];
-    e.addEventListener('change', () => { settings[prop] = e.type === 'number' ? +e.value : e.value; saveSettings(); apply && apply(); });
-  };
-  bind('#set-finger', 'oneFinger', () => { viewer.oneFinger = settings.oneFinger; });
-  bind('#set-rr', 'rapidRate', runParse);
-  bind('#set-font', 'font', applyFont);
-  const th = $('#set-theme'); th.value = theme; th.onchange = () => applyTheme(th.value);
-  const enc = $('#set-enc'); enc.value = file.enc; enc.onchange = () => { file.enc = enc.value; setDirty(true); };
-  const eol = $('#set-eol'); eol.value = file.eol; eol.onchange = () => { file.eol = eol.value; setDirty(true); };
+    <section><h3>Nastavení</h3><p><button type="button" class="lnk" data-cmd="settings">Nastavení editoru…</button> · <button type="button" class="lnk" data-cmd="plotSetup">Vykreslení…</button> · <button type="button" class="lnk" data-cmd="stockSetup">Obrobek…</button></p>
+      <p class="muted">Polotovar: ${r.stock ? (r.stock.source === 'path' ? 'z rozsahu dráhy' : r.stock.source === 'manual' ? 'ruční' : 'BLK FORM') : 'není'}</p></section>
+    <p class="muted">CNC Edit ${VERSION} · Heidenhain Klartext, 3 osy. Zobrazení je orientační – vždy ověřte simulací na stroji.</p>`;
   el.querySelectorAll('[data-line]').forEach(li => li.addEventListener('click', () => {
     selectBlock(res.lineToBlock[+li.dataset.line], true);
     if (matchMedia('(max-width: 900px)').matches) toggleInfo(false);
@@ -723,15 +812,22 @@ const COMMANDS = {
   toolPrev: () => jumpTool(-1), toolNext: () => jumpTool(1),
   fontDown: () => { settings.font = Math.max(9, settings.font - 1); saveSettings(); applyFont(); },
   fontUp: () => { settings.font = Math.min(28, settings.font + 1); saveSettings(); applyFont(); },
-  renum: () => {
-    const cur = docText();
-    const nt = renumber(cur, 0);
-    if (nt !== cur) { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: nt } }); toast('Bloky přečíslovány'); }
-    else toast('Číslování je v pořádku');
-  },
-  values: openValues,
   'view-iso': () => viewer.setView('iso'), 'view-top': () => viewer.setView('top'), 'view-front': () => viewer.setView('front'), 'view-right': () => viewer.setView('right'),
+  'view-bottom': () => viewer.setView('bottom'), 'view-back': () => viewer.setView('back'), 'view-left': () => viewer.setView('left'),
   fit: () => viewer.fit(),
+  viewReset: () => { viewer.setView('iso'); viewer.userView = false; viewer.fit(); },
+  zoomIn: () => viewer.zoomBy(1.35), zoomOut: () => viewer.zoomBy(1 / 1.35),
+  zoomBox: () => { viewer.setMode('zoomBox'); if (viewer.mode) toast('Tažením v náhledu označte oblast'); },
+  measure: () => { if (viewer.setMode('measure')) toast('Klikněte na dva body dráhy'); else $('#hud').hidden = true; },
+  toggleBBox: () => { settings.showBBox = !settings.showBBox; applyViewSettings(); },
+  togglePaths: () => { settings.showPaths = !settings.showPaths; applyViewSettings(); },
+  toggleCycles: () => { settings.showCycles = !settings.showCycles; applyViewSettings(); },
+  toggleFuture: () => { settings.showFuture = !settings.showFuture; applyViewSettings(); },
+  toggleTool: () => { settings.showTool = !settings.showTool; applyViewSettings(); },
+  toggleDro: () => { settings.showDro = !settings.showDro; applyViewSettings(); },
+  simNextCut: () => simSeek(s => res.segKind[s] !== K_RAPID, 'řezný pohyb'),
+  simNextZ: () => simSeekZ(),
+  simNextTool: () => { const n = Math.min(+$('#sim').value, res ? res.segStart.length - 1 : 0); const t0 = res && res.segTool[Math.max(0, n - 1)]; simSeek(s => res.segTool[s] !== t0, 'nástroj'); },
   toggleRapid: () => { settings.showRapid = !settings.showRapid; viewer.showRapid = settings.showRapid; viewer.redraw(); },
   toggleStock: () => { settings.showStock = !settings.showStock; viewer.showStock = settings.showStock; viewer.redraw(); },
   toggleColors: () => { settings.colorMode = settings.colorMode === 'tool' ? 'type' : 'tool'; viewer.setColorMode(settings.colorMode); },
@@ -743,7 +839,10 @@ const COMMANDS = {
   simPlay: () => (playing ? pause() : play()),
 };
 function refreshToggles() {
-  const st = { toggleRapid: settings.showRapid, toggleStock: settings.showStock, toggleColors: settings.colorMode === 'tool', toggleFocus: settings.focusTool };
+  const st = { toggleRapid: settings.showRapid, toggleStock: settings.showStock, toggleColors: settings.colorMode === 'tool', toggleFocus: settings.focusTool,
+    togglePaths: settings.showPaths, toggleCycles: settings.showCycles, toggleFuture: settings.showFuture, toggleTool: settings.showTool, toggleBBox: settings.showBBox,
+    toggleDro: settings.showDro, zoomBox: viewer.mode === 'zoomBox', measure: viewer.mode === 'measure', assist: typeof extra !== 'undefined' && extra && extra.assistOn(),
+    cmpNums: settings.cmp.ignoreNums, cmpSpace: settings.cmp.ignoreSpace, cmpWords: settings.cmp.onlyChanges };
   for (const b of $$('button.toggle')) b.classList.toggle('on', !!st[b.dataset.cmd]);
 }
 function selectTab(t, fromClick) {
@@ -821,6 +920,13 @@ document.addEventListener('drop', async e => {
 window.addEventListener('beforeunload', e => { if (file.dirty) { autosave(); e.preventDefault(); e.returnValue = ''; } });
 document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(); });
 document.addEventListener('keydown', e => {
+  if (compare.active && (e.ctrlKey || e.metaKey) && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+    e.preventDefault();
+    cmd({ ArrowUp: 'cmpPrev', ArrowDown: 'cmpNext', ArrowLeft: 'cmpSyncL', ArrowRight: 'cmpSyncR' }[e.key]);
+    return;
+  }
+  if (e.key === 'Escape' && viewer.mode) { viewer.mode = null; viewer.setMode(null); refreshToggles(); $('#hud').hidden = true; }
+  if (e.key === 'F3' && !(e.target.closest && e.target.closest('.cm-editor'))) { e.preventDefault(); cmd(e.shiftKey ? 'findPrev' : 'findNext'); return; }
   if (e.target.closest && e.target.closest('.cm-editor, input, select, textarea, dialog')) return;
   const mod = e.ctrlKey || e.metaKey;
   const k = e.key.toLowerCase();
@@ -828,18 +934,70 @@ document.addEventListener('keydown', e => {
   else if (mod && k === 'o') { e.preventDefault(); openFile(); }
   else if (mod && k === 'f') { e.preventDefault(); openFind(); }
   else if (mod && k === 'h') { e.preventDefault(); e.shiftKey ? openBulk() : openReplace(); }
-  else if (mod && k === 'g') { e.preventDefault(); openGoto(); }
+  else if (mod && (k === 'g' || k === 'j')) { e.preventDefault(); openGoto(); }
+  else if (mod && k === 'p') { e.preventDefault(); cmd('print'); }
+  else if (mod && k === 'm') { e.preventDefault(); cmd('range'); }
   else if (e.altKey && e.key === 'PageDown') { e.preventDefault(); jumpTool(1); }
   else if (e.altKey && e.key === 'PageUp') { e.preventDefault(); jumpTool(-1); }
   else if (e.key === ' ') { e.preventDefault(); playing ? pause() : play(); }
   else if (k === 'f' && !mod) viewer.fit();
 });
 
+// ------------------------------------------------------------------ rozšíření (CIMCO funkce)
+function addRecent(name, text) {
+  if (text.length > 400000) return;
+  const list = store.get('recent', []).filter(r => r.name !== name);
+  list.unshift({ name, text, time: Date.now() });
+  while (list.length > 8 || JSON.stringify(list).length > 2500000) list.pop();
+  store.set('recent', list);
+}
+function pickFile() {
+  return new Promise(resolve => {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.onchange = async () => { const f = inp.files[0]; resolve(f ? { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) } : null); };
+    inp.click();
+  });
+}
+async function saveTextAs(name, text) {
+  const bytes = encode(text, file.enc);
+  try {
+    if (window.showSaveFilePicker) {
+      const h = await window.showSaveFilePicker({ suggestedName: name });
+      const w = await h.createWritable(); await w.write(bytes); await w.close();
+      toast('Uloženo: ' + h.name); return;
+    }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+function cmd(name) { const f = COMMANDS[name]; if (f) { f(); refreshToggles(); } }
+const compare = new Compare($('#compare'), {
+  extensions: () => [klartext, klartextHighlight, editorTheme(theme === 'dark')],
+  settings: settings.cmp,
+  toast,
+  onExit(text, changed) {
+    if (changed) { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }); toast('Změny z porovnání převzaty do editoru (Ctrl+Z vrátí)'); }
+    selectTab('edit');
+  },
+});
+const extra = createCommands({
+  view, viewer, toast, settings, saveSettings, store, file, compare,
+  getRes: () => res, scopeRange, cursorLine, gotoLine, loadText, decode, pickFile, saveTextAs, runParse,
+  openFind, selectTab, setDirty, applyFont, applyViewSettings, refreshToggles,
+  applyTheme: t => applyTheme(t), theme: () => theme,
+});
+Object.assign(COMMANDS, extra.commands);
+
 // ------------------------------------------------------------------ start
 bindRibbon();
+extra.fillMacros();
+applyViewSettings();
+extra.assistUpdate();
 bindSplit();
 bindBulk();
-bindValues();
 bindGoto();
 applyFont();
 applyTheme(theme);
@@ -850,7 +1008,7 @@ if (/(^|\.)jerzik\.cz$/.test(location.hostname)) { const b = $('#brand'); b.href
   if (a && a.text) {
     gotFirst = false;
     file.name = a.name || 'PROGRAM.H'; file.enc = a.enc || 'utf-8'; file.eol = a.eol || '\r\n';
-    setDoc(a.text); setDirty(!!a.dirty); runParse();
+    setDoc(a.text); file.original = a.original || a.text; setDirty(!!a.dirty); runParse();
     return;
   }
   loadText(new TextEncoder().encode(DEMO), 'DEMO.H');
