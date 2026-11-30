@@ -112,6 +112,18 @@ class ProtocolTest {
     }
 
     @Test
+    fun packedDirEntriesFromTnc426() {
+        // výřez S_DR z odposlechu: $MDI.H (soubor), MMM (adresář 0x40)
+        val b = byteArrayOf(0, 0, 3, 0x2C, 0x6B, 0x0D, 0x44, 0x72, 0, 0, 0, 2) + cstr("\$MDI.H") +
+            byteArrayOf(0, 0, 0, 0, 0x58, 0x77, 0x69, 0xB8.toByte(), 0, 0, 0, 0x40) + cstr("MMM")
+        val parts = Lsv2Client.splitPackedEntries(b)
+        assertEquals(2, parts.size)
+        val e = parts.map { Lsv2Client.decodeDirEntry(it, oldControl = true) }
+        assertEquals("\$MDI.H", e[0].name); assertEquals(0x32CL, e[0].size); assertTrue(!e[0].isDirectory)
+        assertEquals("MMM", e[1].name); assertTrue(e[1].isDirectory)
+    }
+
+    @Test
     fun currentDirectoryParsing() {
         val newer = ByteArray(164) + cstr("TNC:\\nc_prog\\")
         assertEquals("TNC:\\nc_prog\\", Lsv2Client.parseCurrentDirectory(newer))

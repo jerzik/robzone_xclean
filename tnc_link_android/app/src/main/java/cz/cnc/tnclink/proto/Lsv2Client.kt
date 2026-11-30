@@ -199,11 +199,18 @@ class Lsv2Client(
 
     /** Obsah aktuálního adresáře. */
     @Throws(IOException::class)
-    fun listDirectory(): List<RemoteEntry> = readDirBlocks(0x00).map { decodeEntry(it) }
+    fun listDirectory(): List<RemoteEntry> =
+        if (oldControl) {
+            // TNC 4xx: R_DR <SOH> (víc položek v jednom telegramu, jako TNCremo) – výrazně méně telegramů
+            readDirBlocks(0x01).flatMap { splitPackedEntries(it) }.map { decodeEntry(it) }
+        } else {
+            readDirBlocks(0x00).map { decodeEntry(it) }
+        }
 
-    /** Seznam jednotek (TNC:, PLC:, …). Nemusí fungovat na starých řízeních. */
+    /** Seznam jednotek (TNC:, PLC:, …). TNC 4xx na R_DR 2 vrací obsah adresáře, proto tam nic. */
     @Throws(IOException::class)
     fun listDrives(): List<String> {
+        if (oldControl) return emptyList()
         val blocks = readDirBlocks(0x02)
         val names = mutableListOf<String>()
         for (b in blocks) {
@@ -352,6 +359,23 @@ class Lsv2Client(
             val newGen = listOf("TNC128", "TNC320", "TNC620", "TNC640", "TNC7", "CNCPILOT", "MANUALPLUS")
                 .any { t.startsWith(it) }
             return !newGen
+        }
+
+        /**
+         * Rozdělí blok S_DR s více položkami za sebou (TNC 426, R_DR 1/2):
+         * [velikost u32][čas u32][atributy u32][jméno NUL] bez zarovnání.
+         */
+        fun splitPackedEntries(b: ByteArray): List<ByteArray> {
+            val out = mutableListOf<ByteArray>()
+            var off = 0
+            while (off + 13 <= b.size) {
+                var end = off + 12
+                while (end < b.size && b[end].toInt() != 0) end++
+                if (end == off + 12) break // prázdné jméno = konec / výplň
+                out += b.copyOfRange(off, minOf(end + 1, b.size))
+                off = end + 1
+            }
+            return out
         }
 
         /**
