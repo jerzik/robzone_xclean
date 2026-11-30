@@ -84,8 +84,7 @@ class Lsv2Client(
                 ncVersion = parts.getOrElse(1) { "" },
                 plcVersion = parts.getOrElse(2) { "" },
             )
-            // iTNC 530 používá jiné bity atributů souborů (stejně jako v pyLSV2)
-            oldControl = info.controlType.replace(" ", "").uppercase().startsWith("ITNC530")
+            oldControl = isOldControl(info.controlType)
             log("Řízení: ${info.controlType} NC: ${info.ncVersion}")
         }
         val pr = tryExpect("R_PR", ByteArray(0), "S_PR")?.payload
@@ -136,12 +135,44 @@ class Lsv2Client(
     @Throws(IOException::class)
     fun currentDirectory(): String {
         val r = expect("R_DI", ByteArray(0), "S_DI").payload
-        return if (r.size > 164) zstr(r, 164).replace('/', '\\') else ""
+        return parseCurrentDirectory(r)
     }
 
     @Throws(IOException::class)
     fun changeDirectory(path: String) {
         expect("C_DC", cstr(path.replace('/', '\\')), "T_OK")
+    }
+
+    /**
+     * Zkusí vstoupit do podadresáře [name] v [currentDir]. Jako TNCremo nejdřív
+     * holé relativní jméno (C_DC KUBA<NUL>), pak absolutní cestu.
+     * @return true = řízení odpovědělo T_OK (položka je adresář)
+     */
+    @Throws(IOException::class)
+    fun tryEnterDirectory(currentDir: String, name: String): Boolean {
+        val candidates = linkedSetOf(name)
+        if (currentDir.isNotEmpty()) {
+            val abs = if (currentDir.endsWith("\\") || currentDir.endsWith(":")) currentDir + name else "$currentDir\\$name"
+            candidates += abs
+            candidates += "$abs\\"
+        }
+        for (c in candidates) {
+            val r = exchange("C_DC", cstr(c)) ?: continue
+            if (r.command == "T_OK") return true
+            log("C_DC $c: ${if (r.command == "T_ER" || r.command == "T_BD") errorText(r.payload) else r.command}")
+        }
+        return false
+    }
+
+    /** O úroveň výš: C_DC ..<NUL> (TNCremo), jinak absolutní cesta rodiče. */
+    @Throws(IOException::class)
+    fun goUp(currentDir: String): Boolean {
+        val r = exchange("C_DC", cstr(".."))
+        if (r?.command == "T_OK") return true
+        val p = currentDir.trimEnd('\\')
+        val idx = p.lastIndexOf('\\')
+        if (idx < 0) return false
+        return tryExpect("C_DC", cstr(p.substring(0, idx + 1)), "T_OK") != null
     }
 
     /** Obsah aktuálního adresáře. */
@@ -182,21 +213,7 @@ class Lsv2Client(
         return out
     }
 
-    private fun decodeEntry(d: ByteArray): RemoteEntry {
-        val attrs = u32(d, 8)
-        val flagSubdir = if (oldControl) 0x40L else 0x20L
-        val flagProtected = if (oldControl) 0x20L else 0x40L
-        return RemoteEntry(
-            name = if (d.size > 12) zstr(d, 12) else "?",
-            size = u32(d, 0),
-            timestamp = u32(d, 4),
-            attributes = attrs,
-            isDirectory = attrs and flagSubdir != 0L,
-            isDrive = !oldControl && attrs and 0x10L != 0L,
-            isProtected = attrs and flagProtected != 0L,
-            isHidden = attrs and 0x08L != 0L,
-        )
-    }
+    private fun decodeEntry(d: ByteArray): RemoteEntry = decodeDirEntry(d, oldControl)
 
     @Throws(IOException::class)
     fun makeDirectory(path: String) {
@@ -302,6 +319,60 @@ class Lsv2Client(
     // ---------- pomocné ----------
 
     companion object {
+        /**
+         * Řízení se „starým“ rozložením bitů atributů (adresář 0x40, chráněno 0x20):
+         * TNC 4xx (426, 430, 410 …), iTNC 530 a starší. Novější TNC 128/320/620/640/TNC7
+         * mají adresář 0x20, chráněno 0x40. Neznámý typ bereme jako starý.
+         */
+        fun isOldControl(controlType: String): Boolean {
+            val t = controlType.replace(" ", "").uppercase()
+            if (t.isEmpty()) return true
+            val newGen = listOf("TNC128", "TNC320", "TNC620", "TNC640", "TNC7", "CNCPILOT", "MANUALPLUS")
+                .any { t.startsWith(it) }
+            return !newGen
+        }
+
+        /**
+         * Položka výpisu R_DR (S_DR): [velikost u32][čas u32][atributy u32][jméno NUL].
+         * Adresář poznáme podle atributu; u starých řízení navíc podle toho, že
+         * soubory na TNC mají vždy příponu (.H, .I, .T …), adresáře ne.
+         */
+        fun decodeDirEntry(d: ByteArray, oldControl: Boolean): RemoteEntry {
+            val attrs = u32(d, 8)
+            val name = if (d.size > 12) zstr(d, 12) else "?"
+            val flagSubdir = if (oldControl) 0x40L else 0x20L
+            val flagProtected = if (oldControl) 0x20L else 0x40L
+            val isDrive = name.endsWith(":") || (!oldControl && attrs and 0x10L != 0L)
+            val dirByAttr = attrs and flagSubdir != 0L
+            val dirByName = oldControl && !isDrive && !name.contains('.') && name != "?"
+            val isDir = dirByAttr || dirByName
+            return RemoteEntry(
+                name = name,
+                size = if (isDir) 0 else u32(d, 0),
+                timestamp = u32(d, 4),
+                attributes = attrs,
+                isDirectory = isDir,
+                isDrive = isDrive,
+                // u adresáře bit „chráněno“ neukazujeme (na starém TNC je to právě bit adresáře)
+                isProtected = !isDir && attrs and flagProtected != 0L,
+                isHidden = attrs and 0x08L != 0L,
+            )
+        }
+
+        /**
+         * Cesta z odpovědi S_DI. Nová řízení ji mají od bajtu 164; staré TNC 4xx
+         * mají jiné rozložení, proto jinak hledáme první řetězec s „:\“.
+         */
+        fun parseCurrentDirectory(r: ByteArray): String {
+            if (r.size > 164) {
+                val p = zstr(r, 164)
+                if (p.contains(':')) return p.replace('/', '\\')
+            }
+            val text = String(r, Charsets.ISO_8859_1)
+            val m = Regex("[A-Za-z]{2,6}:[\\\\/][\\x20-\\x7E]*").find(text) ?: return ""
+            return m.value.trim().replace('/', '\\')
+        }
+
         private val BIN_EXT = listOf(
             ".ads", ".bak", ".bck", ".bin", ".bmp", ".bmx", ".chm", ".cyc", ".cy%", ".dmp", ".dll",
             ".eak", ".elf", ".enc", ".exe", ".gds", ".gif", ".hbi", ".he", ".ioc", ".iocp", ".jpg",

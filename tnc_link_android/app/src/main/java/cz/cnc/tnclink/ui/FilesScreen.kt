@@ -160,7 +160,7 @@ fun FilesScreen(vm: MainViewModel, ui: UiState) {
                     items(ui.remoteEntries, key = { it.name }) { e ->
                         RemoteRow(
                             e, enabled = connected && !ui.busy,
-                            onOpen = { vm.openRemote(e) },
+                            onOpen = { onFile -> vm.openRemote(e, onFile) },
                             onDownload = { vm.download(e) },
                             onDelete = { deleteRemote = e },
                         )
@@ -269,12 +269,18 @@ private fun LocalRow(
 }
 
 @Composable
-private fun RemoteRow(e: RemoteEntry, enabled: Boolean, onOpen: () -> Unit, onDownload: () -> Unit, onDelete: () -> Unit) {
+private fun RemoteRow(
+    e: RemoteEntry, enabled: Boolean,
+    onOpen: (onFile: () -> Unit) -> Unit, onDownload: () -> Unit, onDelete: () -> Unit,
+) {
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(
             Modifier.fillMaxWidth()
-                .clickable(enabled = enabled) { if (e.isDirectory || e.isDrive) onOpen() else menu = true }
+                .clickable(enabled = enabled) {
+                    // Složka (nebo položka bez přípony): zkusit C_DC; když to není adresář, ukázat menu souboru
+                    if (e.isDirectory || e.isDrive || !e.name.contains('.')) onOpen { menu = true } else menu = true
+                }
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

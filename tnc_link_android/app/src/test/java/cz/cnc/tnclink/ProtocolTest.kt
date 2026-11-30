@@ -59,6 +59,56 @@ class ProtocolTest {
         assertEquals(0x03.toByte(), f3.last())
     }
 
+    /** Hodnoty BCC odposlechnuté mezi TNCremo a TNC 426/430M (30.11.2026). */
+    @Test
+    fun bccMatchesTncremoCapture() {
+        fun bcc(s: ByteArray) = Lsv2SerialTransport.frame(s, BccMode.DATA_AND_ETX).last().toInt() and 0xFF
+        assertEquals(0x19, bcc("R_DR".toByteArray() + byteArrayOf(0x01)))
+        assertEquals(0x0C, bcc("T_OK".toByteArray()))
+        assertEquals(0x03, bcc("R_DI".toByteArray()))
+        assertEquals(0x05, bcc(cstr("C_DCKUBA")))
+        assertEquals('@'.code, bcc(cstr("A_LGINSPECT")))
+        // výchozí režim nového profilu i transportu
+        assertEquals(BccMode.DATA_AND_ETX, cz.cnc.tnclink.data.MachineProfile().bccMode)
+        assertEquals(BccMode.DATA_AND_ETX, BccMode.entries.first())
+    }
+
+    @Test
+    fun oldControlDirectoryAttributes() {
+        fun entry(name: String, size: Int, attr: Int): ByteArray {
+            val b = ByteArrayOutputStream()
+            fun u32(v: Int) { b.write(v ushr 24); b.write(v ushr 16); b.write(v ushr 8); b.write(v) }
+            u32(size); u32(0x5F000000); u32(attr); b.write(name.toByteArray()); b.write(0)
+            return b.toByteArray()
+        }
+        assertTrue(Lsv2Client.isOldControl("TNC 426"))
+        assertTrue(Lsv2Client.isOldControl("TNC430M"))
+        assertTrue(Lsv2Client.isOldControl("iTNC530"))
+        assertTrue(!Lsv2Client.isOldControl("TNC640"))
+        assertTrue(!Lsv2Client.isOldControl("TNC 620"))
+
+        // TNC 426: adresář má bit 0x40 (na novém TNC by to byl „chráněno“) a velikost 32 kB
+        val kuba = Lsv2Client.decodeDirEntry(entry("KUBA", 32768, 0x40), oldControl = true)
+        assertTrue(kuba.isDirectory); assertTrue(!kuba.isProtected); assertEquals(0L, kuba.size)
+        // adresář bez bitu se pozná podle chybějící přípony
+        assertTrue(Lsv2Client.decodeDirEntry(entry("MECHANIK", 32768, 0x00), oldControl = true).isDirectory)
+        val prog = Lsv2Client.decodeDirEntry(entry("PART1.H", 1234, 0x20), oldControl = true)
+        assertTrue(!prog.isDirectory); assertTrue(prog.isProtected); assertEquals(1234L, prog.size)
+        // nové řízení: 0x20 = adresář, 0x40 = chráněno
+        assertTrue(Lsv2Client.decodeDirEntry(entry("sub", 0, 0x20), oldControl = false).isDirectory)
+        val p2 = Lsv2Client.decodeDirEntry(entry("A.H", 10, 0x40), oldControl = false)
+        assertTrue(!p2.isDirectory); assertTrue(p2.isProtected)
+    }
+
+    @Test
+    fun currentDirectoryParsing() {
+        val newer = ByteArray(164) + cstr("TNC:\\nc_prog\\")
+        assertEquals("TNC:\\nc_prog\\", Lsv2Client.parseCurrentDirectory(newer))
+        val old = byteArrayOf(0, 0, 0, 5) + cstr("TNC:\\KUBA\\")
+        assertEquals("TNC:\\KUBA\\", Lsv2Client.parseCurrentDirectory(old))
+        assertEquals("", Lsv2Client.parseCurrentDirectory(ByteArray(10)))
+    }
+
     // ---------------- LSV-2 TCP proti emulovanému TNC ----------------
 
     private class FakeTncTcp(val inp: DataInputStream, val out: OutputStream) {

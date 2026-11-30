@@ -16,7 +16,7 @@ případně přímo na ethernetové rozhraní řízení.
 ## USB kabel
 
 * V profilu stroje zvolte **Připojení: USB kabel** a nastavte rychlost, datové bity, paritu a stop
-  bity **stejně jako na TNC** (typicky EXT/ME `9600 7E2`, LSV-2 `19200–115200 8N1`).
+  bity **stejně jako na TNC** (typicky EXT/ME `9600 7E2`, LSV-2 `115200 8N1`).
 * Podporované čipy: FTDI (FT232R …), Prolific PL2303, Silicon Labs CP210x, QinHeng CH340/CH341
   a obecná CDC-ACM zařízení (knihovna [usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android)).
 * Při prvním připojení se Android zeptá na povolení přístupu k zařízení. Po zasunutí převodníku
@@ -31,7 +31,7 @@ případně přímo na ethernetové rozhraní řízení.
 | Režim | Kdy použít | Nastavení TNC | Funkce |
 |---|---|---|---|
 | **Text (EXT / ME / FE)** | RS-232 přes ESP nebo USB kabel, všechna řízení | rozhraní `EXT1`/`EXT2` (nebo ME/FE), stejný baud/formát jako ESP | Odeslat program do TNC, přijmout program z TNC |
-| **LSV-2 sériově** (experimentální) | RS-232 přes ESP nebo USB kabel, správa souborů jako TNCremo | rozhraní `LSV-2` | Výpis adresářů, stažení, nahrání, mazání, nový adresář |
+| **LSV-2 sériově** | RS-232 přes ESP nebo USB kabel, správa souborů jako TNCremo | rozhraní `LSV-2` | Výpis adresářů, stažení, nahrání, mazání, nový adresář |
 | **LSV-2 Ethernet** | TNC s RJ45 (iTNC 530, TNC 320/620/640, TNC7) | síť, port 19000 | Totéž jako výše, přímo přes síť |
 
 ### Text (EXT/ME) – doporučený režim pro RS-232
@@ -52,10 +52,13 @@ případně přímo na ethernetové rozhraní řízení.
   (`A_LG`, `R_VR`, `R_PR`, `C_CC`, `R_DI`, `C_DC`, `R_DR`, `R_FI`, `R_FL`, `C_FL`, `S_FL`,
   `T_FD`, `C_FD`, `C_DM`, `C_DD` …) odpovídají otevřené implementaci
   [pyLSV2](https://github.com/drunsinn/pyLSV2).
-* **Sériová varianta je experimentální.** Heidenhain bajtový popis sériového LSV-2 nezveřejňuje;
-  implementace vychází z DIN 66019 (`ENQ` → `DLE 0`, `DLE STX … DLE ETX BCC` → `DLE 1`/`NAK`,
-  `EOT`, zdvojování `DLE`). Pokud spojení nenaváže, zkuste v profilu jiný režim BCC a pošlete si
-  záznam ze záložky **Log** (tlačítko sdílet) – podle něj se dá protokol doladit.
+* **Sériová varianta ověřena na TNC 426/430M** (odposlech TNCremo, 30. 11. 2026): linka `115200 8N1`
+  bez handshake, rámování DIN 66019 (`ENQ` → `DLE 0`, `DLE STX … DLE ETX BCC` → `DLE 1`, `EOT`,
+  zdvojování `DLE`). **BCC = XOR datových bajtů bez DLE, nakonec XOR `ETX`** (výchozí režim
+  „XOR data + ETX“). Např. `R_DR<SOH>` → `0x19`, `T_OK` → `0x0C`.
+* Vstup do složky jako TNCremo: `C_DC` + holé jméno + `NUL` (bez `TNC:\`), zpět `C_DC ..`.
+  Na TNC 4xx / iTNC 530 má adresář atribut `0x40` (na TNC 6xx je to „chráněno“), složky nemají
+  příponu. Ťuknutí na položku bez přípony zkusí `C_DC` – když řízení vrátí `T_OK`, je to složka.
 
 ## Ovládání
 
@@ -76,7 +79,7 @@ V `esp_bridge/tnc_wifi_bridge/` je jednoduchý firmware pro ESP8266/ESP32 (Ardui
 WiFi klient s fallbackem na vlastní AP `TNC-Bridge`, TCP port 23, UART dle `BAUD`/`SERIAL_CFG`,
 na ESP32 volitelně RTS/CTS. **Mezi ESP (3,3 V) a TNC (±12 V) vždy převodník MAX3232.**
 
-Typická nastavení UART: `9600 7E2` (EXT/ME na starších TNC), `19200`–`115200 8N1` (LSV-2).
+Typická nastavení UART: `9600 7E2` (EXT/ME na starších TNC), `115200 8N1` (LSV-2).
 Baud rate a formát na ESP se musí shodovat s nastavením rozhraní na TNC.
 
 ## Sestavení

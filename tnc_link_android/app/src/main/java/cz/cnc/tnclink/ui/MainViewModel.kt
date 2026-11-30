@@ -247,7 +247,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         val drives = runCatching { c.listDrives() }.getOrDefault(emptyList())
                         _ui.update { it.copy(drives = drives) }
                         val start = p.startDir.ifBlank { "TNC:\\" }
-                        runCatching { c.changeDirectory(start) }
+                        if (runCatching { c.changeDirectory(start) }.isSuccess) _ui.update { it.copy(remotePath = start) }
                         refreshRemoteLocked()
                     }
                 }
@@ -305,28 +305,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun refreshRemoteLocked() {
         val c = lsv2 ?: return
-        val path = runCatching { c.currentDirectory() }.getOrDefault(_ui.value.remotePath)
+        val path = runCatching { c.currentDirectory() }.getOrDefault("").ifEmpty { _ui.value.remotePath }
         val entries = c.listDirectory()
             .filter { it.name != "." && it.name != ".." && !it.isHidden }
             .sortedWith(compareBy<RemoteEntry>({ !it.isDirectory }, { it.name.lowercase() }))
         _ui.update { it.copy(remotePath = path, remoteEntries = entries) }
     }
 
-    fun openRemote(entry: RemoteEntry) = launchIo {
+    /**
+     * Ťuknutí na položku: zkusí do ní vstoupit (C_DC). Když řízení odpoví T_OK,
+     * je to adresář; jinak se zavolá [onFile] (zobrazí menu souboru).
+     */
+    fun openRemote(entry: RemoteEntry, onFile: () -> Unit = {}) = launchIo {
         val c = lsv2 ?: return@launchIo
-        c.changeDirectory(joinRemote(_ui.value.remotePath, entry.name) + "\\")
-        refreshRemoteLocked()
+        val cwd = _ui.value.remotePath
+        if (c.tryEnterDirectory(cwd, entry.name)) {
+            val known = runCatching { c.currentDirectory() }.getOrDefault("")
+            _ui.update { it.copy(remotePath = known.ifEmpty { joinRemote(cwd, entry.name) + "\\" }) }
+            refreshRemoteLocked()
+        } else {
+            if (entry.isDirectory) status("Adresář ${entry.name} nelze otevřít")
+            withContext(Dispatchers.Main) { onFile() }
+        }
     }
 
     fun goRemote(path: String) = launchIo {
         val c = lsv2 ?: return@launchIo
         c.changeDirectory(path)
+        _ui.update { it.copy(remotePath = path) }
         refreshRemoteLocked()
     }
 
-    fun upRemote() {
-        val parent = parentRemote(_ui.value.remotePath) ?: return
-        goRemote(parent)
+    fun upRemote() = launchIo {
+        val c = lsv2 ?: return@launchIo
+        val cwd = _ui.value.remotePath
+        if (!c.goUp(cwd)) throw IllegalStateException("Nelze přejít o úroveň výš")
+        val known = runCatching { c.currentDirectory() }.getOrDefault("")
+        _ui.update { it.copy(remotePath = known.ifEmpty { parentRemote(cwd) ?: cwd }) }
+        refreshRemoteLocked()
     }
 
     fun download(entry: RemoteEntry) = launchIo {

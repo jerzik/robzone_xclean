@@ -227,6 +227,14 @@ private fun ProfileEditor(
                 Protocol.entries.filter { link == LinkType.WIFI || it != Protocol.LSV2_TCP }.forEach { pr ->
                     Row(Modifier.fillMaxWidth().clickable {
                         if (port == protocol.defaultPort.toString()) port = pr.defaultPort.toString()
+                        // Přepnutí protokolu přednastaví linku, pokud ji uživatel neměnil
+                        val untouched = serial.copy(baud = baudText.toIntOrNull() ?: serial.baud)
+                        if (pr == Protocol.LSV2_SERIAL && untouched == SerialParams.TEXT_DEFAULT) {
+                            serial = SerialParams.LSV2_DEFAULT; baudText = SerialParams.LSV2_DEFAULT.baud.toString()
+                            bcc = BccMode.DATA_AND_ETX
+                        } else if (pr == Protocol.TEXT && untouched == SerialParams.LSV2_DEFAULT) {
+                            serial = SerialParams.TEXT_DEFAULT; baudText = SerialParams.TEXT_DEFAULT.baud.toString()
+                        }
                         protocol = pr
                     }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = protocol == pr, onClick = null)
@@ -337,7 +345,7 @@ private fun SerialEditor(
         }
     }
     Text(
-        "Typicky: EXT/ME 9600 7E2, LSV-2 19200–115200 8N1. Při 3drátovém kabelu (TX, RX, GND) nechte handshake „žádný“ " +
+        "Typicky: EXT/ME 9600 7E2, LSV-2 115200 8N1. Při 3drátovém kabelu (TX, RX, GND) nechte handshake „žádný“ " +
             "a v textovém režimu zapněte XON/XOFF.",
         style = MaterialTheme.typography.bodySmall,
     )

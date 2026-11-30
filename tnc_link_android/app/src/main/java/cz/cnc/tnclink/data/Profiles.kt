@@ -24,9 +24,9 @@ enum class Protocol(val label: String, val defaultPort: Int, val description: St
         "Blokový přenos NC programu jako text s XON/XOFF a ETX. TNC rozhraní nastavte na EXT1/EXT2 (nebo ME/FE). Nejspolehlivější režim pro RS-232 (ESP i USB kabel).",
     ),
     LSV2_SERIAL(
-        "LSV-2 sériově (experimentální)",
+        "LSV-2 sériově (jako TNCremo)",
         23,
-        "Protokol TNCremo po RS-232 – správa souborů na řízení. Rozhraní TNC nastavte na LSV-2. Rámování podle DIN 66019.",
+        "Protokol TNCremo po RS-232 – správa souborů na řízení. Rozhraní TNC nastavte na LSV-2, typicky 115200 8N1 bez handshake. Ověřeno na TNC 426/430.",
     ),
     LSV2_TCP(
         "LSV-2 Ethernet (port 19000) – jen WiFi",
@@ -42,7 +42,7 @@ data class MachineProfile(
     val host: String = "192.168.4.1",
     val port: Int = 23,
     val protocol: Protocol = Protocol.TEXT,
-    val bccMode: BccMode = BccMode.STUFFED_WITH_DLE_ETX,
+    val bccMode: BccMode = BccMode.DATA_AND_ETX,
     val startDir: String = "TNC:\\",
     val text: TextTransferOptions = TextTransferOptions(),
     /** Parametry RS-232 pro USB převodník. */
@@ -74,7 +74,7 @@ data class MachineProfile(
                 host = o.optString("host", "192.168.4.1"),
                 port = o.optInt("port", 23),
                 protocol = runCatching { Protocol.valueOf(o.optString("protocol")) }.getOrDefault(Protocol.TEXT),
-                bccMode = runCatching { BccMode.valueOf(o.optString("bcc")) }.getOrDefault(BccMode.STUFFED_WITH_DLE_ETX),
+                bccMode = runCatching { BccMode.valueOf(o.optString("bcc")) }.getOrDefault(BccMode.DATA_AND_ETX),
                 startDir = o.optString("startDir", "TNC:\\"),
                 text = TextTransferOptions(
                     waitForDc1 = o.optBoolean("waitDc1", d.waitForDc1),

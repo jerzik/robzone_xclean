@@ -42,6 +42,12 @@ data class SerialParams(
 
     companion object {
         val BAUDS = listOf(110, 150, 300, 600, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200)
+
+        /** Výchozí linka pro textový přenos EXT/ME. */
+        val TEXT_DEFAULT = SerialParams()
+
+        /** Výchozí linka pro LSV-2 (ověřeno s TNCremo na TNC 426/430). */
+        val LSV2_DEFAULT = SerialParams(baud = 115200, dataBits = 8, parity = Parity.NONE, stopBits = 1, hwFlow = HwFlow.NONE)
     }
 }
 

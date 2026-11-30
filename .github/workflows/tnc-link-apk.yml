@@ -1,0 +1,40 @@
+name: TNC Link APK
+
+on:
+  push:
+    paths:
+      - "tnc_link_android/**"
+      - ".github/workflows/tnc-link-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Testy a sestavení APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tnc_link_android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit testy
+        run: ./gradlew --no-daemon testDebugUnitTest
+      - name: Sestavit release APK
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Pojmenovat APK
+        id: apk
+        run: |
+          VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          cp app/build/outputs/apk/release/app-release.apk "TncLink-$VER.apk"
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TncLink-${{ steps.apk.outputs.ver }}
+          path: tnc_link_android/TncLink-${{ steps.apk.outputs.ver }}.apk

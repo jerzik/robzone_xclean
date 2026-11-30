@@ -89,11 +89,14 @@ class Lsv2TcpTransport(
 
 /** Způsob výpočtu kontrolního znaku BCC u sériového LSV-2. */
 enum class BccMode(val label: String) {
-    /** XOR všech vyslaných bajtů za DLE STX až po ETX včetně (vč. zdvojených DLE) – konvence DIN 66019 / 3964R. */
-    STUFFED_WITH_DLE_ETX("XOR data + DLE ETX (DIN 66019)"),
+    /**
+     * XOR nezdvojených datových bajtů (za DLE STX, bez DLE) a nakonec ETX.
+     * Ověřeno odposlechem TNCremo ↔ TNC 426/430 (R_DR<SOH> → 0x19, T_OK → 0x0C).
+     */
+    DATA_AND_ETX("XOR data + ETX (TNCremo, výchozí)"),
 
-    /** XOR nezdvojených dat + ETX. */
-    DATA_AND_ETX("XOR data + ETX"),
+    /** XOR všech vyslaných bajtů za DLE STX až po ETX včetně (vč. zdvojených DLE) – DIN 66019 / 3964R. */
+    STUFFED_WITH_DLE_ETX("XOR data + DLE ETX (DIN 66019)"),
 
     /** Bez BCC. */
     NONE("Bez BCC"),
@@ -108,15 +111,13 @@ enum class BccMode(val label: String) {
  *  vysílač: EOT
  * DLE uvnitř dat se zdvojuje.
  *
- * POZOR: Heidenhain bajtovou specifikaci sériového LSV-2 nezveřejňuje. Tato
- * implementace vychází z DIN 66019 a chybových kódů LSV-2 (NO_ENQ, WRONG_BCC,
- * NO_EOT …). Je proto označena jako experimentální – pokud nejde, zkuste jiný
- * [BccMode] a pošlete si záznam ze záložky Log. Spolehlivě funguje režim
- * „Text (EXT/ME)“.
+ * Ověřeno odposlechem TNCremo ↔ TNC 426/430M (115200 8N1, bez handshake):
+ * BCC = XOR dat bez DLE + ETX ([BccMode.DATA_AND_ETX]). Ostatní režimy BCC
+ * zůstávají jako volba pro jiná řízení.
  */
 class Lsv2SerialTransport(
     private val link: ByteLink,
-    var bccMode: BccMode = BccMode.STUFFED_WITH_DLE_ETX,
+    var bccMode: BccMode = BccMode.DATA_AND_ETX,
     private val t0BlockMs: Int = 3000, // LSV2TIME0 – příjem bloku STX..ETX
     private val t1AckMs: Int = 3000, // LSV2TIME1 – potvrzení ENQ / BCC
     private val retries: Int = 3,
